@@ -26,10 +26,11 @@ def canonical(value):
 def digest(value):
     return hashlib.sha256(canonical(value)).hexdigest()
 
-def validate_state(catalog, registry, history):
+def validate_state(catalog, registry, history, *, web_origins=None, web_releases=None):
     publisher_gate.validate_trust_registry(registry)
     release_history.validate_history(history)
-    errors = validate_catalog.validate(catalog, registry=registry, history=history)
+    errors = validate_catalog.validate(catalog, registry=registry, history=history,
+                                       web_origins=web_origins, web_releases=web_releases)
     if errors:
         raise GovernanceError("existing catalogue is not valid: " + "; ".join(errors))
     return True
@@ -41,9 +42,10 @@ def _hide_listing(app):
     app.pop("release_proof", None)
     app.pop("changelog", None)
 
-def revoke(catalog, registry, history, *, app_id, platform, version, artifact_sha256):
+def revoke(catalog, registry, history, *, app_id, platform, version, artifact_sha256,
+           web_origins=None, web_releases=None):
     """Produce a two-file atomic Git-commit proposal, NEVER commit by itself."""
-    validate_state(catalog, registry, history)
+    validate_state(catalog, registry, history, web_origins=web_origins, web_releases=web_releases)
     if (not isinstance(app_id, str) or not isinstance(platform, str)
             or not isinstance(version, str) or not isinstance(artifact_sha256, str)
             or platform not in ("android", "windows")
@@ -65,7 +67,8 @@ def revoke(catalog, registry, history, *, app_id, platform, version, artifact_sh
                 and app["platforms"] == [platform] and app["version"] == version
                 and app["release_proof"]["sha256"] == artifact_sha256):
             _hide_listing(app)
-    validate_state(changed_apps, registry, changed_history)
+    validate_state(changed_apps, registry, changed_history,
+                   web_origins=web_origins, web_releases=web_releases)
     return {
         "catalog": changed_apps, "history": changed_history,
         "audit": {
@@ -81,9 +84,10 @@ def revoke(catalog, registry, history, *, app_id, platform, version, artifact_sh
         }
     }
 
-def revoke_signer(catalog, registry, history, certificate_sha256):
+def revoke_signer(catalog, registry, history, certificate_sha256, *,
+                  web_origins=None, web_releases=None):
     """Prepare an emergency signer revocation across apps and platforms."""
-    validate_state(catalog, registry, history)
+    validate_state(catalog, registry, history, web_origins=web_origins, web_releases=web_releases)
     if not isinstance(certificate_sha256, str) or not release_history.HEX64.fullmatch(certificate_sha256):
         raise GovernanceError("exact certificate fingerprint required")
     if certificate_sha256 in history["revoked_signers"]:
@@ -102,7 +106,8 @@ def revoke_signer(catalog, registry, history, certificate_sha256):
         if app["status"] == "released" and len(app["platforms"]) == 1:
             if (app["id"], app["platforms"][0]) in affected:
                 _hide_listing(app)
-    validate_state(changed_apps, registry, changed_history)
+    validate_state(changed_apps, registry, changed_history,
+                   web_origins=web_origins, web_releases=web_releases)
     return {
         "catalog": changed_apps, "history": changed_history,
         "audit": {
