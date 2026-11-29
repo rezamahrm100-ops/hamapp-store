@@ -96,6 +96,11 @@ class OwnerSetupTests(unittest.TestCase):
         cipher1 = conn.read_profile(path=p)["encrypted_token"]
         conn.save_profile(self.details, path=p)
         self.assertEqual(conn.read_profile(path=p)["encrypted_token"], cipher1)
+        with self.assertRaises(conn.ConfigurationError):
+            conn.save_profile(dict(self.details, publisher="other-publisher"), path=p)
+        with self.assertRaises(conn.ConfigurationError):
+            conn.save_profile(dict(self.details, origin="https://other.example.org"), path=p)
+        self.assertEqual(conn.read_profile(path=p)["encrypted_token"], cipher1)
         conn.remove_profile(path=p)
         self.assertFalse(p.exists())
 
@@ -120,6 +125,8 @@ class OwnerSetupTests(unittest.TestCase):
         self.assertIn("open_setup(root)", gui)
         self.assertIn("connection.save_profile(", ui)
         self.assertIn("connection.probe(", ui)
+        self.assertIn("connection.authenticate(", ui)
+        self.assertIn("connection.submission_status(", ui)
         self.assertIn("connection.submit(", ui)
         self.assertIn("connection.remove_profile(", ui)
         self.assertNotIn("shell=True", ui)

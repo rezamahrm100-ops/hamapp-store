@@ -57,14 +57,24 @@ def init_root(path):
     dest.chmod(0o700)
     return _private_dir(dest)
 
+def valid_package(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 255:
+        return False
+    parts = value.split(".")
+    letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    allowed = letters + "0123456789_"
+    return (len(parts) >= 2 and all(part and part[0] in letters
+                                     and all(c in allowed for c in part) for part in parts))
+
+
 def validate_claim(candidate, claimed_publisher):
     if not isinstance(candidate, dict) or set(candidate) != {
             "release", "source_repo", "source_sha", "package_id", "version_code"}:
         raise QuarantineError("untrusted candidate schema rejected")
     release = release_integrity.validate_manifest(candidate["release"])
     source = candidate["source_repo"]
-    if (not isinstance(source, str) or not release_integrity.ID.fullmatch(source)
-            or not isinstance(claimed_publisher, str) or not release_integrity.ID.fullmatch(claimed_publisher)
+    if (not release_integrity.valid_id(source)
+            or not release_integrity.valid_id(claimed_publisher)
             or source != claimed_publisher
             or not isinstance(candidate["source_sha"], str)
             or not publisher_gate.COMMIT.fullmatch(candidate["source_sha"])):
@@ -73,8 +83,7 @@ def validate_claim(candidate, claimed_publisher):
     if parts[:2] != [publisher_gate.OWNER, source]:
         raise QuarantineError("claimed source disagrees with release repository")
     if release["platform"] == "android":
-        if (not isinstance(candidate["package_id"], str)
-                or not publisher_gate.PACKAGE.fullmatch(candidate["package_id"])
+        if (not valid_package(candidate["package_id"])
                 or type(candidate["version_code"]) is not int
                 or not 1 <= candidate["version_code"] <= 2**31 - 1):
             raise QuarantineError("Android package identity invalid")
@@ -136,7 +145,7 @@ def stage(root, candidate, artifact, claimed_publisher, *, make_id=secrets.token
     folder.mkdir(mode=0o700)
     try:
         (folder / "events").mkdir(mode=0o700)
-        target = folder / ("candidate" + ext)
+        target = folder / release_integrity.candidate_filename(ext)
         # Bound streaming, no shell or archive extraction; owner-controlled storage.
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(target, flags, 0o600)
@@ -252,7 +261,7 @@ def load_for_preflight(root, submission_id):
         raise QuarantineError("invalid private submission metadata") from exc
     release = validate_claim(candidate, receipt["claimed_publisher"])
     ext = Path(urlsplit(release["asset_url"]).path).suffix.lower()
-    artifact = folder / ("candidate" + ext)
+    artifact = folder / release_integrity.candidate_filename(ext)
     if artifact.is_symlink() or not artifact.is_file() or artifact.stat().st_nlink != 1:
         raise QuarantineError("staged binary missing or replaced by symlink/hardlink")
     verified = release_integrity.verify_file(release, artifact)
