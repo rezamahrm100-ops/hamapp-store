@@ -61,7 +61,8 @@ def _match_package(index, package_id, version_code, version_name, binary_sha, bi
         raise PrivateIndexError("signed index listed unsafe APK filename")
     return name[1:]
 
-def verify(workspace, expected_fingerprint, candidate, *, loader=None):
+def verified_candidate_descriptor(workspace, expected_fingerprint, candidate, *, loader=None):
+    """Verify actual signed metadata before returning the safe APK basename."""
     expected_fp = checked_sha(expected_fingerprint)
     if not isinstance(candidate, dict) or candidate.get("release", {}).get("platform") != "android":
         raise PrivateIndexError("only owner-reviewed Android APK candidates may be indexed")
@@ -107,6 +108,17 @@ def verify(workspace, expected_fingerprint, candidate, *, loader=None):
         raise PrivateIndexError("malformed signed index JSON") from exc
     listed_filename = _match_package(index, candidate["package_id"], candidate["version_code"],
                    manifest["version"], manifest["sha256"], manifest["size_bytes"])
+    return manifest, listed_filename, {
+        "signed_entry_sha256": hashlib.sha256(jar.read_bytes()).hexdigest(),
+        "index_v2_sha256": hashlib.sha256(rawindex).hexdigest(),
+        "repo_signer_fingerprint": expected_fp,
+    }
+
+
+def verify(workspace, expected_fingerprint, candidate, *, loader=None):
+    manifest, listed_filename, descriptor = verified_candidate_descriptor(
+        workspace, expected_fingerprint, candidate, loader=loader)
+    repo = Path(workspace) / "repo"
     # Do not accept signed JSON metadata as a substitute for the ACTUAL local
     # downloadable APK. The exact locally staged file must be a regular
     # non-linked file under this repository and match the immutable candidate.
@@ -123,9 +135,7 @@ def verify(workspace, expected_fingerprint, candidate, *, loader=None):
     return {
         "schema_version": 1,
         "local_index_signed_with_pinned_repository_key": True,
-        "signed_entry_sha256": hashlib.sha256(jar.read_bytes()).hexdigest(),
-        "index_v2_sha256": hashlib.sha256(rawindex).hexdigest(),
-        "repo_signer_fingerprint": expected_fp,
+        **descriptor,
         "indexed_package_id": candidate["package_id"],
         "indexed_version_code": candidate["version_code"],
         "indexed_apk_sha256": manifest["sha256"],
