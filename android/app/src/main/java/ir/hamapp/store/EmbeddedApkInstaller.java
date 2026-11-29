@@ -69,10 +69,12 @@ public final class EmbeddedApkInstaller {
             throw new IOException("package redirected away from verified repository");
         requireActive(activity, source, cancelled);
         InternalFdroidStore.requireCurrentCandidate(activity, source, app);
-        File file = File.createTempFile("hamapp-verified-", ".apk", activity.getCacheDir());
+        File file = PendingApkCache.open(activity, source, app);
+        boolean preservePartial = false;
         try {
-            // A partial file is private, ephemeral and bound to this one
-            // signed candidate. Retry only within this explicit install action.
+            // A single private partial file may survive process restart. It
+            // is never install authority: fresh signed metadata, exact range,
+            // full digest and native signer checks still apply on every action.
             for (int attempt = 0; attempt < 3 && file.length() < app.apkBytes; attempt++) {
                 requireActive(activity, source, cancelled);
                 try {
@@ -81,7 +83,10 @@ public final class EmbeddedApkInstaller {
                     throw ex;
                 } catch (IOException transientFailure) {
                     requireActive(activity, source, cancelled);
-                    if (attempt == 2) throw transientFailure;
+                    if (attempt == 2) {
+                        preservePartial = file.length() > 0 && file.length() < app.apkBytes;
+                        throw new RetryableDownload(transientFailure);
+                    }
                 }
             }
             requireActive(activity, source, cancelled);
@@ -100,14 +105,37 @@ public final class EmbeddedApkInstaller {
             validateApk(activity, file, app);
             return file;
         } catch (Exception ex) {
-            file.delete();
+            if (!preservePartial || cancelled.get() ||
+                    (source.personal && !UserRepoSettings.isRegistered(
+                            activity, source.url, source.fingerprint))) file.delete();
             throw ex;
         }
     }
 
+    private static final class RetryableDownload extends IOException {
+        RetryableDownload(IOException cause) { super("retryable APK transfer interrupted", cause); }
+    }
+
+    public static void clearPending(Activity activity) {
+        if (!ACTIVE.compareAndSet(false, true)) {
+            new AlertDialog.Builder(activity).setMessage("عملیات دانلود فعال است؛ ابتدا آن را لغو کنید.")
+                    .setPositiveButton("بستن", null).show();
+            return;
+        }
+        try {
+            PendingApkCache.clear(activity);
+            new AlertDialog.Builder(activity).setMessage("فایل دانلود ناقص حذف شد.")
+                    .setPositiveButton("بستن", null).show();
+        } catch (IOException error) {
+            new AlertDialog.Builder(activity).setMessage("پاک‌سازی فایل ناقص انجام نشد.")
+                    .setPositiveButton("بستن", null).show();
+        } finally { ACTIVE.set(false); }
+    }
+
     private static void requireActive(Activity activity, InternalFdroidStore.Source source,
             AtomicBoolean cancelled) throws IOException {
-        if (cancelled.get()) throw new IOException("download cancelled");
+        if (cancelled.get() || activity.isFinishing() || activity.isDestroyed())
+            throw new IOException("download cancelled");
         if (source.personal && !UserRepoSettings.isRegistered(activity, source.url, source.fingerprint))
             throw new IOException("personal repository trust was removed");
     }
@@ -284,7 +312,7 @@ public final class EmbeddedApkInstaller {
         spinner.setPadding(30, 24, 30, 24);
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("دریافت و اعتبارسنجی " + app.title)
-                .setMessage("در حال بررسی SHA-256 و امضای ناشر؛ امکان لغو وجود دارد.")
+                .setMessage("در حال بررسی SHA-256 و امضای ناشر؛ در صورت قطع ارتباط، فقط یک فایل ناقص خصوصی نگهداری می‌شود. لغو، فایل ناقص را حذف می‌کند.")
                 .setView(spinner)
                 .setNegativeButton("لغو", (d,w) -> cancelled.set(true))
                 .create();
@@ -299,7 +327,12 @@ public final class EmbeddedApkInstaller {
                 if (source.personal && !UserRepoSettings.isRegistered(
                         activity, source.url, source.fingerprint))
                     throw new IOException("personal repository trust was removed");
+                // The repository may have changed during a long download.
+                InternalFdroidStore.requireCurrentCandidate(activity, source, app);
+                requireActive(activity, source, cancelled);
                 commit(activity, file, app, source, cancelled);
+            } catch (RetryableDownload interrupted) {
+                error = "دریافت بسته ناقص ماند. با انتخاب دوبارهٔ همین نسخه، دریافت از فایل موقت ادامه می‌یابد، اگر هنوز موجود و معتبر باشد.";
             } catch (Exception ex) {
                 error = "بسته دریافت یا اعتبارسنجی/نصب نشد؛ هَماپ هیچ بستهٔ تأییدنشده‌ای نصب نمی‌کند.";
             } finally {

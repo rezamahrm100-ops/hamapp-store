@@ -618,6 +618,7 @@ public final class InternalFdroidStore {
                         "نام برنامه‌های نصب‌شده به مخزن یا سرور ارسال نمی‌شود. " +
                         "هر نصب یا ارتقا نیازمند تأیید جداگانهٔ اندروید است.")
                 .setNegativeButton("لغو", null)
+                .setNeutralButton("حذف دانلود ناقص", (d, w) -> EmbeddedApkInstaller.clearPending(activity))
                 .setPositiveButton("بررسی به‌روزرسانی‌ها", (d, w) -> scanUpdates(activity, approved))
                 .show();
     }

@@ -12,6 +12,30 @@ security and installable delivery. Full engineering closure of that scope
 remains mandatory; owner signing keys, real publisher approval, public
 release and physical-device acceptance remain separate gates.
 
+## 2026-11-29 SOURCE CHECKPOINT — PR #105–#107
+
+- PR #105 reviewed head 8bd816bc95ba6745625cd40cb7acd05280a4b52b:
+  all 10 PR workflows passed, including 46262041380 emulator and 46262041364
+  official F-Droid real install/upgrade. Merged 291d1c9c285ded899330744a12f9c2b2536e53b4.
+  Scoped Android package visibility, signer-aware explicit local update
+  discovery; non-visible apps may be omitted. No inventory upload.
+- PR #106 reviewed head 301cee541f990b58f785f7d929ae06096adfcf0f:
+  all 5 PR workflows passed. Merged c00a85c955f5466afc459ae18581868fa3fab390.
+  Quarantine basename independent provenance, versioned APK staging and
+  serialized private workspace signing/audit. Main 8 triggered workflows
+  passed, including signed index drill 46262914925 and owner QA 46262914899.
+- PR #107 reviewed head 77e6cf469b4ca39d35abdc7490af4eb81eda0954:
+  all 4 PR workflows passed, including five actual local Git transaction tests
+  in 46262848492. Merged 5ebfbb771fe24aa6d362324e9765f2912c9c1c6e.
+  Revocation review branch only; no main push, public index or asset revocation.
+- Proposed single-slot private APK resume across ordinary process restarts:
+  fresh signed metadata before resume and again before committing install,
+  full APK hash/signature validation, exact range, explicit user action,
+  cancellation/clear and lazy 24-hour expiration. Cache may be reclaimed by
+  Android; no durable background download or automatic installation.
+  Pending exact-head tests. Official database/diff/download integration and
+  actual independently approved publication remain open.
+
 ## 2026-11-29 SOURCE CHECKPOINT — PR #103 and #104
 
 - PR #103 reviewed head `fc8b5615fc05eccee8aaf2c357e4633b220fd4fd` all 10
