@@ -208,6 +208,53 @@ public final class SignedRepositoryLifecycleTest {
         } finally { file.delete(); }
     }
 
+    @Test public void officialRoomImportsAndSearchesVerifiedFormatFixture() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(
+                context.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+        byte[] cert = info.signingInfo.getApkContentsSigners()[0].toByteArray();
+        String certificate = InternalFdroidStore.hex(cert);
+        String fingerprint = InternalFdroidStore.hex(java.security.MessageDigest
+                .getInstance("SHA-256").digest(cert));
+        String url = "https://room-fixture.example.org/fdroid/repo/";
+        java.io.File file = java.io.File.createTempFile("room-index-fixture-", ".json", context.getCacheDir());
+        long timestamp = 1720000000000L;
+        try {
+            org.json.JSONObject manifest = new org.json.JSONObject().put("versionCode", 8)
+                    .put("versionName", "1.0.8").put("signer",
+                            new org.json.JSONObject().put("sha256",
+                                    new org.json.JSONArray().put(fingerprint)));
+            org.json.JSONObject version = new org.json.JSONObject().put("added", timestamp)
+                    .put("file", new org.json.JSONObject().put("name", "/room-fixture.apk")
+                            .put("sha256", PIN_C).put("size", 100)).put("manifest", manifest);
+            org.json.JSONObject metadata = new org.json.JSONObject()
+                    .put("added", timestamp).put("lastUpdated", timestamp)
+                    .put("name", new org.json.JSONObject().put("en-US", "HamAppRoomFixture"))
+                    .put("summary", new org.json.JSONObject().put("en-US", "Verified metadata test"));
+            org.json.JSONObject doc = new org.json.JSONObject().put("repo",
+                    new org.json.JSONObject().put("address", url).put("timestamp", timestamp))
+                    .put("packages", new org.json.JSONObject().put("ir.example.roomfixture",
+                            new org.json.JSONObject().put("metadata", metadata)
+                                    .put("versions", new org.json.JSONObject().put(PIN_C, version))));
+            byte[] raw = doc.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            java.nio.file.Files.write(file.toPath(), raw);
+            String digest = InternalFdroidStore.hex(java.security.MessageDigest.getInstance("SHA-256").digest(raw));
+            // Synthetic parsed index only; production caller supplies verified signed bytes.
+            long repoId = VerifiedFdroidDatabase.ensure(context, PIN_A, url, fingerprint, certificate,
+                    digest, 20002, timestamp, file);
+            assertTrue(repoId >= 0);
+            assertEquals(repoId, VerifiedFdroidDatabase.ensure(context, PIN_A, url, fingerprint,
+                    certificate, digest, 20002, timestamp, file));
+            assertTrue(VerifiedFdroidDatabase.search(context, repoId, "HamAppRoomFixture")
+                    .contains("ir.example.roomfixture"));
+            assertFalse(VerifiedFdroidDatabase.search(context, repoId + 99999, "HamAppRoomFixture")
+                    .contains("ir.example.roomfixture"));
+        } finally {
+            VerifiedFdroidDatabase.remove(context, PIN_A, url, fingerprint);
+            file.delete();
+        }
+    }
+
     @Test public void interruptedDownloadRetainsOnlyOneExactCandidateSlot() throws Exception {
         Context context = ApplicationProvider.getApplicationContext();
         PendingApkCache.clear(context);

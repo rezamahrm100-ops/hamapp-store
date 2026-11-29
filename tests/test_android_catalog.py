@@ -76,7 +76,13 @@ class RepoTests(unittest.TestCase):
         manifest = (ROOT / "android/app/src/main/AndroidManifest.xml").read_text("utf-8")
         self.assertIn('android.permission.REQUEST_INSTALL_PACKAGES', manifest)
         self.assertIn('android:exported="false"', manifest)
-        self.assertNotIn("QUERY_ALL_PACKAGES", manifest)
+        # A manifest-merger removal marker is allowed, never a grant.
+        import xml.etree.ElementTree as ET
+        android = "{http://schemas.android.com/apk/res/android}"
+        tools = "{http://schemas.android.com/tools}"
+        for node in ET.fromstring(manifest).findall("uses-permission"):
+            if node.get(android + "name") == "android.permission.QUERY_ALL_PACKAGES":
+                self.assertEqual(node.get(tools + "node"), "remove")
         self.assertIn('<uses-permission android:name="android.permission.INTERNET"/>', manifest)
         self.assertIn('android:usesCleartextTraffic="false"', manifest)
         policy = json.loads((ROOT / "catalog/android_preview_permission_policy.json").read_text("utf-8"))
@@ -88,7 +94,8 @@ class RepoTests(unittest.TestCase):
         import xml.etree.ElementTree as ET
         ns = "{http://schemas.android.com/apk/res/android}"
         manifest = ET.parse(ROOT / "android/app/src/main/AndroidManifest.xml").getroot()
-        permissions = {x.get(ns + "name") for x in manifest.findall("uses-permission")}
+        permissions = {x.get(ns + "name") for x in manifest.findall("uses-permission")
+                       if x.get("{http://schemas.android.com/tools}node") != "remove"}
         self.assertNotIn("android.permission.QUERY_ALL_PACKAGES", permissions)
         queries = manifest.findall("queries")
         self.assertEqual(len(queries), 1)

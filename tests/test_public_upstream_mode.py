@@ -30,7 +30,13 @@ class PublicUpstreamModeTests(unittest.TestCase):
         self.assertIn("getApkContentsSigners", install)
         self.assertIn("STATUS_PENDING_USER_ACTION", result)
         self.assertIn("android.permission.REQUEST_INSTALL_PACKAGES", manifest)
-        self.assertNotIn("QUERY_ALL_PACKAGES", manifest)
+        # A manifest-merger removal marker is allowed, never a grant.
+        import xml.etree.ElementTree as ET
+        android = "{http://schemas.android.com/apk/res/android}"
+        tools = "{http://schemas.android.com/tools}"
+        for node in ET.fromstring(manifest).findall("uses-permission"):
+            if node.get(android + "name") == "android.permission.QUERY_ALL_PACKAGES":
+                self.assertEqual(node.get(tools + "node"), "remove")
         self.assertNotIn("org.fdroid.fdroid", manifest)
         self.assertIn('android:exported="false"', manifest)
 
