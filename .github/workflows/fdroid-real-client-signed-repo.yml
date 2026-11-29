@@ -111,6 +111,7 @@ jobs:
           name: hamapp-real-fdroid-signed-repo-client-probe
           path: |
             dist/fdroid-real-client-probe/receipt.json
+            dist/fdroid-real-client-probe/embedded-network-instrumentation.txt
             dist/fdroid-real-client-probe/private-repository-db-proof.json
             dist/fdroid-real-client-probe/official-inclient-installed-v1.json
             dist/fdroid-real-client-probe/official-inclient-installed-v2.json

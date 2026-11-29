@@ -67,6 +67,32 @@ adb shell "cp /sdcard/Download/hamapp-disposable-ci-ca.pem /system/etc/security/
 adb shell "chmod 0644 /system/etc/security/cacerts/$subject_hash.0"
 adb shell "test -s /system/etc/security/cacerts/$subject_hash.0"
 echo "DISPOSABLE_TEST_CA_INSTALLED_ON_ROOTED_EMULATOR_ONLY"
+# Exercise HamApp's actual embedded verifier, HttpManager and Room import
+# against the same signed v1 lab. Reverse port 443 on the disposable device
+# so the production no-custom-port HTTPS policy remains unchanged.
+adb reverse tcp:443 tcp:8975
+python3 scripts/build_android_catalog.py
+gradle --no-daemon -p android :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk | grep -F Success
+adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | grep -F Success
+: > "$request_log"
+adb shell am instrument -w -r \
+  -e class ir.hamapp.store.EmbeddedSignedNetworkTest \
+  -e hamappSignedLabFingerprint "$fp" \
+  ir.hamapp.store.test/androidx.test.runner.AndroidJUnitRunner \
+  | tee "$out/embedded-network-instrumentation.txt"
+grep -Fq 'OK (1 test)' "$out/embedded-network-instrumentation.txt"
+python3 - "$request_log" <<'PY'
+import json,sys
+events=[json.loads(line) for line in open(sys.argv[1],encoding="utf-8") if line.strip()]
+assert any(e["method"]=="GET" and e["path"]=="/fdroid/repo/entry.jar" for e in events), "no signed entry request"
+assert any(e["method"]=="GET" and e["path"]=="/fdroid/repo/index-v2.json" and "HamApp/0.1" in e["agent"] for e in events), "no actual upstream HttpManager GET"
+PY
+echo "EMBEDDED_SIGNED_NETWORK_ROOM_AND_HTTP_MANAGER_VERIFIED"
+adb uninstall ir.hamapp.store.test | grep -F Success
+adb uninstall ir.hamapp.store | grep -F Success
+adb reverse --remove tcp:443
+: > "$request_log"
 adb install -r "$RUNNER_TEMP/hamapp-official-fdroid/F-Droid.apk" | grep -F Success
 adb shell pm path org.fdroid.fdroid | grep -F package:
 # Some official client versions have no usable exported LAUNCHER activity on

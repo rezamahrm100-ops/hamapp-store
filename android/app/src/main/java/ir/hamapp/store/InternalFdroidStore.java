@@ -326,7 +326,8 @@ public final class InternalFdroidStore {
             }
             File incoming = File.createTempFile("fdroid-index-", ".json", activity.getFilesDir());
             try {
-                downloadExact(source, "index-v2.json", incoming, size, expected, MAX_INDEX_BYTES);
+                UpstreamSignedDownload.fetch(source, "index-v2.json", incoming, size,
+                        expected, MAX_INDEX_BYTES);
                 requireStillTrusted(activity, source);
                 // Both paths are on the same private file system. If atomic
                 // replace cannot be provided, keep the old valid index intact.
