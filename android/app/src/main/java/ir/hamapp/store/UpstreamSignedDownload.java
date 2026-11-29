@@ -107,12 +107,19 @@ final class UpstreamSignedDownload {
             // cross-mirror resume; the exact size/hash still decide acceptance.
             BuildersKt.<Unit>runBlocking(EmptyCoroutineContext.INSTANCE,
                     (scope, continuation) -> TimeoutKt.withTimeout(DEADLINE_MS,
-                            (timedScope, done) -> HTTP.get(request, null,
-                                    (chunk, length, receiveDone) -> {
-                                        try { sink.receive(chunk); }
-                                        catch (IOException error) { throw new UncheckedIOException(error); }
-                                        return Unit.INSTANCE;
-                                    }, done), continuation));
+                            (timedScope, done) -> {
+                                try {
+                                    return HTTP.get(request, null,
+                                            (chunk, length, receiveDone) -> {
+                                                try { sink.receive(chunk); }
+                                                catch (IOException error) { throw new UncheckedIOException(error); }
+                                                return Unit.INSTANCE;
+                                            }, done);
+                                } catch (org.fdroid.download.NoResumeException unexpected) {
+                                    // No Range was requested. Reject rather than falling back.
+                                    throw new IllegalStateException("unexpected resume response", unexpected);
+                                }
+                            }, continuation));
             sink.finish();
             output.flush();
         } catch (Exception problem) {
