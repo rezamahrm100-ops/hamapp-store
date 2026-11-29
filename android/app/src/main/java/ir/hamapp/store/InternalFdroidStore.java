@@ -11,6 +11,7 @@ import android.widget.ProgressBar;
 import org.fdroid.index.v2.Entry;
 import org.fdroid.index.v2.EntryVerifier;
 import org.fdroid.index.IndexParser;
+import org.fdroid.index.v2.PackageVersionV2;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -236,7 +237,16 @@ public final class InternalFdroidStore {
     }
 
     /** Always verifies entry.jar with the library's actual JAR-signature verifier. */
-    private static Entry signedEntry(Source source, File tmpJar) throws Exception {
+    private static final class VerifiedEntry {
+        final Entry entry;
+        final String certificate;
+        VerifiedEntry(Entry entry, String certificate) {
+            this.entry = entry;
+            this.certificate = certificate;
+        }
+    }
+
+    private static VerifiedEntry signedEntry(Source source, File tmpJar) throws Exception {
         downloadExact(source, "entry.jar", tmpJar, -1, null, MAX_ENTRY_BYTES);
         EntryVerifier upstream = new EntryVerifier(tmpJar, null, source.fingerprint);
         Pair<String, String> checked = upstream.getStreamAndVerify(
@@ -253,7 +263,7 @@ public final class InternalFdroidStore {
                 entry.getIndex().getSize() <= 0 ||
                 entry.getIndex().getSize() > MAX_INDEX_BYTES)
             throw new IOException("invalid signed F-Droid index descriptor");
-        return entry;
+        return new VerifiedEntry(entry, checked.getFirst());
     }
 
     // Fingerprint is part of the namespace: changing a publisher's signing
@@ -278,13 +288,15 @@ public final class InternalFdroidStore {
     }
 
     private static void rememberVerified(Context activity, String key,
-            long size, String digest, long timestamp) throws IOException {
+            long size, String digest, long timestamp, String certificate, long version) throws IOException {
         // The trust receipt is written only AFTER entry.jar signature and
         // exact index bytes were cryptographically verified online.
         if (!cacheReceipts(activity).edit()
                 .putString(key + "-sha256", digest.toLowerCase(Locale.ROOT))
                 .putLong(key + "-bytes", size)
-                .putLong(key + "-timestamp", timestamp).commit())
+                .putLong(key + "-timestamp", timestamp)
+                .putString(key + "-certificate", certificate)
+                .putLong(key + "-index-version", version).commit())
             throw new IOException("verified cache receipt could not be committed");
     }
 
@@ -294,7 +306,8 @@ public final class InternalFdroidStore {
         File existing = cacheFile(activity, key);
         File signedJar = File.createTempFile("fdroid-entry-", ".jar", activity.getCacheDir());
         try {
-            Entry entry = signedEntry(source, signedJar);
+            VerifiedEntry authenticated = signedEntry(source, signedJar);
+            Entry entry = authenticated.entry;
             long size = entry.getIndex().getSize();
             String expected = entry.getIndex().getSha256();
             long timestamp = entry.getTimestamp();
@@ -307,7 +320,8 @@ public final class InternalFdroidStore {
             requireStillTrusted(activity, source);
             if (existing.isFile() && existing.length() == size &&
                     shaFile(existing).equalsIgnoreCase(expected)) {
-                rememberVerified(activity, key, size, expected, timestamp);
+                rememberVerified(activity, key, size, expected, timestamp,
+                        authenticated.certificate, entry.getVersion());
                 return existing;
             }
             File incoming = File.createTempFile("fdroid-index-", ".json", activity.getFilesDir());
@@ -319,7 +333,8 @@ public final class InternalFdroidStore {
                 Files.move(incoming.toPath(), existing.toPath(),
                         StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
-                rememberVerified(activity, key, size, expected, timestamp);
+                rememberVerified(activity, key, size, expected, timestamp,
+                        authenticated.certificate, entry.getVersion());
             } finally {
                 incoming.delete();
             }
@@ -354,8 +369,18 @@ public final class InternalFdroidStore {
             String key = cacheKey(Source.personal(url, fingerprint));
             // Removing subscription removes its offline trust receipt first.
             cacheReceipts(activity).edit().remove(key + "-sha256")
-                    .remove(key + "-bytes").remove(key + "-timestamp").commit();
+                    .remove(key + "-bytes").remove(key + "-timestamp")
+                    .remove(key + "-certificate").remove(key + "-index-version").commit();
             cacheFile(activity, key).delete();
+            // Room access belongs on a worker thread. Use the same source lock
+            // and do not delete a newly re-verified subscription after re-add.
+            Context app = activity.getApplicationContext();
+            new Thread(() -> {
+                synchronized (InternalFdroidStore.class) {
+                    if (!cacheReceipts(app).contains(key + "-sha256"))
+                        VerifiedFdroidDatabase.remove(app, key, url, fingerprint);
+                }
+            }, "hamapp-remove-derived-room-cache").start();
         } catch (Exception ignored) {
             // Fail closed: without a matching subscription, cached metadata
             // cannot be displayed as an approved source or used for install.
@@ -373,7 +398,9 @@ public final class InternalFdroidStore {
         requireStillTrusted(context, source);
         String key = cacheKey(source);
         String previous = cacheReceipts(context).getString(key + "-sha256", "");
-        verifiedIndex(context, source);
+        File verified = verifiedIndex(context, source);
+        // Same private signed bytes as manual browse; no installed-app scan.
+        refreshRoomCache(context, source, verified);
         String current = cacheReceipts(context).getString(key + "-sha256", "");
         if (!validHash(current)) throw new IOException("missing verified cache receipt");
         return !current.equalsIgnoreCase(previous);
@@ -537,12 +564,73 @@ public final class InternalFdroidStore {
 
     // The existing JAR/byte verification and parsing share the same lock so
     // a periodic refresh cannot swap the private index between those steps.
+    private static long refreshRoomCache(Context context, Source source, File verified)
+            throws Exception {
+        String key = cacheKey(source);
+        SharedPreferences receipts = cacheReceipts(context);
+        String certificate = receipts.getString(key + "-certificate", "");
+        String expected = receipts.getString(key + "-sha256", "");
+        long version = receipts.getLong(key + "-index-version", -1);
+        long timestamp = receipts.getLong(key + "-timestamp", -1);
+        if (certificate.isEmpty() || version < 1 || !validHash(expected) || timestamp <= 0)
+            return -1; // Legacy offline receipt: keep signed read-only browse.
+        try {
+            return VerifiedFdroidDatabase.ensure(context, key, source.url, source.fingerprint,
+                    certificate, expected, version, timestamp, verified);
+        } catch (Exception problem) {
+            // The Room database is derived metadata, never a trust authority.
+            // Retain the proven signed-index reader if a local import fails.
+            android.util.Log.w("HamAppRoom", "Verified index import unavailable: " +
+                    problem.getClass().getSimpleName());
+            return -1;
+        }
+    }
+
     private static synchronized List<App> browseVerified(Context context,
             Source source, String query, boolean offline) throws Exception {
         File file = offline ? verifiedOfflineIndex(context, source) : verifiedIndex(context, source);
-        List<App> found = matching(file, query);
+        long repoId = refreshRoomCache(context, source, file);
+        List<App> found = null;
+        if (repoId >= 0 && !query.trim().isEmpty()) {
+            try {
+                java.util.Set<String> ids = VerifiedFdroidDatabase.search(context, repoId, query);
+                // Only use the upstream Room search for IDs. Construct every
+                // actionable candidate from the independently hash-verified
+                // original signed index, never mutable database metadata.
+                if (!ids.isEmpty()) found = matching(file, "", ids);
+            } catch (Exception problem) {
+                android.util.Log.w("HamAppRoom", "Local search unavailable: " +
+                        problem.getClass().getSimpleName());
+            }
+        }
+        if (found == null || found.isEmpty()) found = matching(file, query);
         requireStillTrusted(context, source);
         return found;
+    }
+
+    // Reuse the same conservative package policy for upstream Room versions.
+    static boolean compatibleRoomVersion(PackageVersionV2 version) {
+        try {
+            Candidate c = new Candidate();
+            c.code = version.getVersionCode();
+            c.version = version.getVersionName();
+            String name = version.getFile().getName();
+            c.apkName = name.startsWith("/") ? name.substring(1) : name;
+            c.apkSha256 = version.getFile().getSha256();
+            Long size = version.getFile().getSize();
+            c.apkBytes = size == null ? 0 : size;
+            if (version.getSigner() != null)
+                for (String signer : version.getSigner().getSha256())
+                    c.signerSha256.add(signer.toLowerCase(Locale.ROOT));
+            c.knownVulnerability = version.getAntiFeatures().containsKey("KnownVuln");
+            c.unstableChannel = !version.getReleaseChannels().isEmpty();
+            if (version.getManifest().getUsesSdk() != null)
+                c.minSdk = version.getManifest().getUsesSdk().getMinSdkVersion();
+            Integer maximum = version.getManifest().getMaxSdkVersion();
+            if (maximum != null) c.maxSdk = maximum;
+            c.nativeCode.addAll(version.getManifest().getNativecode());
+            return c.valid();
+        } catch (RuntimeException invalid) { return false; }
     }
 
     static List<App> matchingUpdates(File verifiedJson,
@@ -692,6 +780,11 @@ public final class InternalFdroidStore {
 
     /** Stream the full, hash-verified index without loading ~70MB of JSON into the app heap. */
     private static List<App> matching(File verifiedJson, String requested) throws Exception {
+        return matching(verifiedJson, requested, null);
+    }
+
+    private static List<App> matching(File verifiedJson, String requested,
+            java.util.Set<String> allowedIds) throws Exception {
         String query = requested.toLowerCase(Locale.ROOT).trim();
         List<App> found = new ArrayList<>();
         try (JsonReader reader = new JsonReader(
@@ -710,6 +803,10 @@ public final class InternalFdroidStore {
                     String id = reader.nextName();
                     if (++count > MAX_PACKAGES) throw new IOException("unbounded repository index");
                     if (!id.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")) {
+                        reader.skipValue();
+                        continue;
+                    }
+                    if (allowedIds != null && !allowedIds.contains(id)) {
                         reader.skipValue();
                         continue;
                     }
