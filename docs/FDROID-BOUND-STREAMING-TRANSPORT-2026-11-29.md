@@ -24,3 +24,12 @@ do not establish that the real transfer is operational.
 
 Source: https://github.com/f-droid/fdroidclient/tree/d2cf05bb7805cc2a8544ae76ba6a88cc3e788721/libs/download
 Library: https://central.sonatype.com/artifact/org.fdroid/download/0.2.0
+
+The combined acceptance workflow now also exercises HamApp itself, before
+installing the separate official client: a disposable rooted emulator trusts
+only the lab CA added for the test, ADB reverse maps device loopback 443 to
+the existing lab TLS server, and the production repository policy stays
+unchanged. The actual app must verify entry.jar, download the exact index
+via HttpManager (observed user agent), find the lab package, and commit its
+Room receipt. The test removes the app and reverse mapping before the
+existing official-client installation and upgrade. Pending actual CI.
