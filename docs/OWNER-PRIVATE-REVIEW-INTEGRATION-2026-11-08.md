@@ -42,6 +42,16 @@ device acceptance before any future publication. Empty live signer registry
 and release history deliberately prevent real production intake until
 genuine owner-controlled identities are connected.
 
+## Multi-version and concurrent review safety
+
+Quarantine keeps the constant local candidate filename; GitHub attestation
+matching uses the declared original release asset basename plus the actual
+verified digest. Staged repository files use validated Android
+package ID and versionCode, so distinct apps and successive versions do
+not collide. A separate owner-private advisory lock serializes all
+repository signing operations and the pipeline holds it through the audit.
+No public promotion or deployment follows from a successful private stage.
+
 ## Owner-local interface
 
 This is an offline signing and review operation, not a new network listener.

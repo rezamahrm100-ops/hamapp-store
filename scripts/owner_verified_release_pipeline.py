@@ -80,9 +80,12 @@ def prepare(root, submission_id, workspace, registry, history, policy, workflow,
     if not isinstance(fingerprint, str):
         raise PrivatePipelineError("independently pinned repository signing key required")
     signer = verify_fdroid_private_stage.checked_sha(fingerprint)
+    actual_toolchain = stage_fn is None
     if stage_fn is None:
-        stage_fn = fdroid_bridge.stage
-    with inbox.review_lock(root, submission_id) as folder:
+        # The public fdroid_bridge.stage also takes this lock; call the
+        # shared internal implementation while holding it through the audit.
+        stage_fn = fdroid_bridge._stage_locked
+    with inbox.review_lock(root, submission_id) as folder, fdroid_bridge.workspace_lock(workspace) as workspace:
         candidate, artifact, receipt = inbox.load_for_preflight(root, submission_id)
         if candidate["release"]["platform"] != "android":
             raise PrivatePipelineError("this private signing route accepts only Android; native Windows Authenticode requires Windows")
@@ -93,7 +96,7 @@ def prepare(root, submission_id, workspace, registry, history, policy, workflow,
             raise PrivatePipelineError("separately reviewed manifest policy required")
         # Check that workspace and target filename are usable before any
         # scanning, signing or permanent F-Droid index modification starts.
-        fdroid_bridge._private_workspace(workspace, artifact)
+        fdroid_bridge._private_workspace(workspace, artifact, candidate)
         before = release_governance.digest(history)
         event_state, event_sha, event_count = inbox.verify_events(folder)
         if event_state != "review_requested":
@@ -132,7 +135,7 @@ def prepare(root, submission_id, workspace, registry, history, policy, workflow,
                 "trusted_history_sha256": before,
                 "reviewed_signer_registry_sha256": release_governance.digest(registry),
                 "private_stage": signed,
-                "actual_toolchain_required": stage_fn is fdroid_bridge.stage,
+                "actual_toolchain_required": actual_toolchain,
                 "public_catalogue_modified": False,
                 "owner_promotion_approved": False,
                 "production_distribution_authorized": False,

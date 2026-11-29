@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from urllib.parse import urlsplit
 
 import publisher_gate
 import release_integrity
@@ -58,6 +59,11 @@ def verify(candidate, registry, artifact, trusted_workflow, trusted_source_ref, 
         raise ProvenanceError("invalid verified GitHub response") from exc
     if not isinstance(entries, list) or not entries:
         raise ProvenanceError("no verified attestations")
+    # Quarantine intentionally renames the upload. Bind the attestation to
+    # the declared original GitHub release asset, not the temporary local name.
+    expected_name = urlsplit(manifest["asset_url"]).path.rsplit("/", 1)[-1]
+    if not expected_name or "%" in expected_name:
+        raise ProvenanceError("release asset name must be literal and unambiguous")
     found = False
     for entry in entries:
         if not isinstance(entry, dict):
@@ -71,7 +77,7 @@ def verify(candidate, registry, artifact, trusted_workflow, trusted_source_ref, 
                 continue
             name = subject.get("name")
             if (isinstance(name, str)
-                    and (name == Path(artifact).name or name.endswith("/" + Path(artifact).name))
+                    and (name == expected_name or name.endswith("/" + expected_name))
                     and isinstance(subject.get("digest"), dict)
                     and subject["digest"].get("sha256") == receipt["sha256"]):
                 found = True
