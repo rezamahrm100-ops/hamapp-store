@@ -58,8 +58,8 @@ def native_inputs(directory, platform, source):
                    for row in receipt["build_files"])
     if (directory / "SHA256SUMS.txt").read_text("utf-8") != sums:
         raise BundleError("native checksum list differs from receipt")
-    if (directory / "HamApp-Verify-Preview.cmd").read_bytes() != (
-            kit.ROOT / "scripts/HamApp-Verify-Preview.cmd").read_bytes():
+    if (directory / "HamApp-Verify-Preview.cmd").read_text("utf-8") != (
+            kit.ROOT / "scripts/HamApp-Verify-Preview.cmd").read_text("utf-8"):
         raise BundleError("native verifier differs from checked out source")
     return {platform + "/" + name: directory / name for name in names}
 
