@@ -29,6 +29,9 @@ dependencies {
     // Apache-2.0 official F-Droid index and signed repository entry verifier.
     implementation 'org.fdroid:index:0.2.0'
     implementation 'org.fdroid:core:0.0.1'
+    // Official bounded streaming HTTP adapter for full signed repository objects.
+    implementation 'org.fdroid:download:0.2.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
     // Official AndroidX durable network-constrained worker; no parallel updater.
     implementation 'androidx.work:work-runtime:2.12.0'
     androidTestImplementation 'androidx.test:core:1.7.0'
