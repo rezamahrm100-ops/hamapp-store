@@ -143,6 +143,11 @@ def save_profile(details, token="", *, path=None):
         previous = read_profile(path=path)
         if previous is None:
             raise ConfigurationError("enter the account token on first setup")
+        # A saved bearer is scoped to the explicitly configured endpoint
+        # and publisher. Never silently carry it to a changed trust identity.
+        for key in ("publisher", "origin", "server_cert_sha256"):
+            if previous["details"][key] != validated[key]:
+                raise ConfigurationError("enter the token again when changing publisher, origin or certificate pin")
         encrypted = previous["encrypted_token"]
     if path.parent.is_symlink():
         raise ConfigurationError("unsafe profile directory")
@@ -207,6 +212,61 @@ def probe(details):
                 "production_release_authorized": False}
     finally:
         conn.close()
+
+def _authenticated_status(submission_id=None, *, path=None, expected_details=None):
+    """Pinned TLS then DPAPI token authentication; no upload or approval."""
+    if submission_id is not None and (not isinstance(submission_id, str)
+            or not re.fullmatch(r"[a-f0-9]{32}", submission_id)):
+        raise ConfigurationError("invalid private submission ID")
+    profile = read_profile(path=path)
+    if profile is None:
+        raise ConfigurationError("configure and save publisher profile first")
+    details = profile["details"]
+    if expected_details is not None and validate_profile(expected_details) != details:
+        raise ConfigurationError("save connection changes before authenticated checks")
+    endpoint = ("/v1/session" if submission_id is None else
+                "/v1/submissions/" + submission_id + "/status")
+    conn = _connection(details)
+    try:
+        # Never decrypt or transmit a saved token before CA/hostname/pin verification.
+        ciphertext = base64.b64decode(profile["encrypted_token"], validate=True)
+        secret = valid_token(_dpapi(ciphertext, unprotect=True).decode("utf-8"))
+        conn.request("POST", endpoint, body=b"", headers={
+            "Content-Length": "0", "Authorization": "Bearer " + secret,
+            "X-HamApp-Publisher": details["publisher"], "Accept": "application/json"})
+        reply = conn.getresponse()
+        raw = reply.read(8193)
+        if len(raw) > 8192 or reply.status != 200:
+            raise ConfigurationError("publisher authentication or submission lookup rejected")
+        info = json.loads(raw.decode("utf-8"))
+        required = {"status", "local_token_authenticated",
+                    "publisher_identity_independently_verified", "owner_review_approved",
+                    "public_distribution_authorized"}
+        if submission_id is not None:
+            required.add("submission_id")
+        if (not isinstance(info, dict) or set(info) != required
+                or info["local_token_authenticated"] is not True
+                or info["publisher_identity_independently_verified"] is not False
+                or info["owner_review_approved"] is not False
+                or info["public_distribution_authorized"] is not False):
+            raise ConfigurationError("unexpected private publisher response")
+        if submission_id is None:
+            if info["status"] != "authenticated":
+                raise ConfigurationError("unexpected authentication status")
+        elif (info["submission_id"] != submission_id or info["status"] not in
+                ("quarantined", "review_requested", "held", "rejected")):
+            raise ConfigurationError("unexpected private submission status")
+        return info
+    finally:
+        conn.close()
+
+
+def authenticate(*, path=None, expected_details=None):
+    return _authenticated_status(path=path, expected_details=expected_details)
+
+
+def submission_status(submission_id, *, path=None, expected_details=None):
+    return _authenticated_status(submission_id, path=path, expected_details=expected_details)
 
 def validate_candidate(candidate_path, artifact_path, publisher):
     """Conservative local validation before disclosing token/uploading bytes."""

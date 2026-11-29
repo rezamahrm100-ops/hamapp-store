@@ -73,8 +73,52 @@ class LimitedThreadingMixIn(socketserver.ThreadingMixIn):
 
 
 class RemoteHandler(IntakeHandler):
-    """Reuse the exact auth/hash/quarantine endpoint, never expose review API."""
+    """TLS-only private intake and minimal authenticated account/status checks."""
+    def _publisher_status(self, submission_id=None):
+        # No uploads or state changes through these routes. Require a single
+        # empty request body and never accept credentials in URL parameters.
+        if (self.headers.get("Transfer-Encoding") is not None
+                or self.headers.get("Expect") is not None
+                or self.headers.get_all("Content-Length", []) != ["0"]
+                or self.headers.get("X-HamApp-Candidate-Base64") is not None):
+            self._reply(422, {"error": "invalid_status_envelope"})
+            return
+        claimed = self._authenticated_publisher()
+        if claimed is None:
+            return
+        result = {
+            "local_token_authenticated": True,
+            "publisher_identity_independently_verified": False,
+            "owner_review_approved": False,
+            "public_distribution_authorized": False,
+        }
+        if submission_id is None:
+            result["status"] = "authenticated"
+        else:
+            try:
+                folder, receipt = inbox.load(self.server.quarantine_root, submission_id)
+                if receipt.get("claimed_publisher") != claimed:
+                    raise inbox.QuarantineError("submission unavailable")
+                status, _, _ = inbox.verify_events(folder)
+            except (OSError, ValueError, TypeError, KeyError, UnicodeError):
+                # Same response for missing, corrupt and other-tenant IDs.
+                self._reply(404, {"error": "submission_unavailable"})
+                return
+            result.update(submission_id=submission_id, status=status)
+        self._reply(200, result)
+
     def do_POST(self):
+        if self.path == "/v1/session":
+            self._publisher_status()
+            return
+        prefix, suffix = "/v1/submissions/", "/status"
+        if self.path.startswith(prefix) and self.path.endswith(suffix):
+            submission_id = self.path[len(prefix):-len(suffix)]
+            if not inbox.ID.fullmatch(submission_id):
+                self._reply(404, {"error": "submission_unavailable"})
+                return
+            self._publisher_status(submission_id)
+            return
         # Existing intake quotas are checked before staging. Serializing the
         # complete bounded upload prevents races that would evade tenant quotas
         # when multiple publisher clients submit at the same instant.

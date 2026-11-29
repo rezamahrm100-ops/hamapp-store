@@ -25,6 +25,7 @@ from windows_client import publisher_connection as client
 import private_publisher_inbox as inbox
 import publisher_intake_service as gateway
 import remote_publisher_tls_service as service
+import publisher_token_lifecycle as lifecycle
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("openssl"),
@@ -96,6 +97,57 @@ class OwnerPublisherLiveConnection(unittest.TestCase):
         self.assertFalse(found["publisher_token_authenticated"])
         self.assertFalse(found["production_release_authorized"])
         self.assertEqual(list(self.quarantine.iterdir()), [])
+
+    def profile(self, details=None):
+        return {"schema_version": 1, "details": details or self.details,
+                "encrypted_token": base64.b64encode(b"one-run-only").decode("ascii")}
+
+    def test_account_and_exact_own_status_over_real_tls_with_live_rotation(self):
+        with patch.object(client, "read_profile", return_value=self.profile()), \
+             patch.object(client, "_dpapi", return_value=self.token.encode("ascii")):
+            self.assertEqual(client.authenticate()["status"], "authenticated")
+            receipt = client.submit(self.candidate, self.artifact)
+            ref = receipt["submission_id"]
+            self.assertEqual(client.submission_status(ref)["status"], "quarantined")
+            inbox.transition(self.quarantine, ref, "request_review")
+            self.assertEqual(client.submission_status(ref)["status"], "review_requested")
+            inbox.transition(self.quarantine, ref, "hold")
+            self.assertEqual(client.submission_status(ref)["status"], "held")
+            inbox.transition(self.quarantine, ref, "reject")
+            self.assertEqual(client.submission_status(ref)["status"], "rejected")
+            with self.assertRaises(client.ConfigurationError):
+                client.submission_status("0" * 32)
+            rotated = lifecycle.change_registry(self.credentials, "rotate", self.publisher)
+            with self.assertRaises(client.ConfigurationError):
+                client.authenticate()
+        with patch.object(client, "read_profile", return_value=self.profile()), \
+             patch.object(client, "_dpapi", return_value=rotated["one_time_secret"].encode("ascii")):
+            self.assertEqual(client.authenticate()["status"], "authenticated")
+            lifecycle.change_registry(self.credentials, "revoke", self.publisher)
+            with self.assertRaises(client.ConfigurationError):
+                client.submission_status(ref)
+
+    def test_other_publisher_cannot_track_private_submission(self):
+        with patch.object(client, "read_profile", return_value=self.profile()), \
+             patch.object(client, "_dpapi", return_value=self.token.encode("ascii")):
+            ref = client.submit(self.candidate, self.artifact)["submission_id"]
+        other = lifecycle.change_registry(self.credentials, "add", "other-publisher")
+        details = dict(self.details, publisher="other-publisher")
+        with patch.object(client, "read_profile", return_value=self.profile(details)), \
+             patch.object(client, "_dpapi", return_value=other["one_time_secret"].encode("ascii")):
+            self.assertEqual(client.authenticate()["status"], "authenticated")
+            with self.assertRaises(client.ConfigurationError):
+                client.submission_status(ref)
+
+    def test_bad_pin_and_unsaved_settings_prevent_secret_access(self):
+        profile = self.profile(dict(self.details, server_cert_sha256="f" * 64))
+        with patch.object(client, "read_profile", return_value=profile), \
+             patch.object(client, "_dpapi") as decrypt:
+            with self.assertRaises(client.ConfigurationError):
+                client.authenticate()
+            with self.assertRaises(client.ConfigurationError):
+                client.authenticate(expected_details=self.details)
+            decrypt.assert_not_called()
 
     def test_exact_authenticated_bytes_reach_real_private_quarantine(self):
         profile = {"schema_version": 1, "details": self.details,

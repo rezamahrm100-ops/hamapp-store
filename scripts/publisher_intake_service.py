@@ -154,17 +154,17 @@ class IntakeHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._reply(405, {"error": "read_api_disabled"})
 
-    def do_POST(self):
-        if self.path != "/v1/submissions":
-            self._reply(404, {"error": "unknown_endpoint"})
-            return
+    def _authenticated_publisher(self):
+        """One live credential gate for upload and TLS-only publisher probes."""
         claimed = self.headers.get("X-HamApp-Publisher", "")
         bearer = self.headers.get("Authorization", "")
-        if (not release_integrity.ID.fullmatch(claimed)
+        if (len(self.headers.get_all("X-HamApp-Publisher", [])) != 1
+                or len(self.headers.get_all("Authorization", [])) != 1
+                or not release_integrity.ID.fullmatch(claimed)
                 or not bearer.startswith("Bearer ")
                 or len(bearer) > 150 or len(bearer) < 40):
             self._reply(401, {"error": "unauthorized"})
-            return
+            return None
         # Reopen the private atomic registry on EVERY authenticated request:
         # operator revocation and rotation become effective immediately,
         # without reusing a stale startup credential snapshot.
@@ -172,11 +172,20 @@ class IntakeHandler(BaseHTTPRequestHandler):
             current_credentials = load_credentials(self.server.credential_file)
         except (ValueError, OSError, UnicodeError):
             self._reply(503, {"error": "publisher_auth_registry_unavailable"})
-            return
+            return None
         observed = hashlib.sha256(bearer[7:].encode("utf-8")).hexdigest()
         expected = current_credentials.get(claimed, "0" * 64)
         if not hmac.compare_digest(observed, expected) or claimed not in current_credentials:
             self._reply(401, {"error": "unauthorized"})
+            return None
+        return claimed
+
+    def do_POST(self):
+        if self.path != "/v1/submissions":
+            self._reply(404, {"error": "unknown_endpoint"})
+            return
+        claimed = self._authenticated_publisher()
+        if claimed is None:
             return
         encoded = self.headers.get("X-HamApp-Candidate-Base64", "")
         raw_length = self.headers.get("Content-Length", "")

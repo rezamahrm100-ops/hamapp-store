@@ -39,13 +39,19 @@ by personal preference settings. The private signing key must NEVER be entered.
    edit retains the encrypted secret. You can delete it from the UI.
 4. Choose **بررسی TLS**. This performs certificate-chain + hostname + exact
    pin verification and a safe read-only 405 API probe. It does **not** claim
-   bearer-token or publisher identity authentication.
+   bearer-token or publisher identity authentication. Choose **بررسی حساب** after
+   saving the profile for a separate, authenticated, no-upload TLS session check.
+   Changing the publisher, origin or TLS pin requires entering the token again.
 5. If a *private publisher quarantine service* is actually deployed and
    provisioned, pick a genuine release `candidate.json` and APK/EXE/MSI/MSIX
    file, confirm a single upload, and choose **ارسال برای بررسی**. The client
    independently verifies exact release source/size/hash, performs pinned TLS
    before decrypting/sending the token, uploads only exact bytes, and accepts
    only a `quarantined` receipt. It does not approve or release the package.
+6. Use **پیگیری بسته** with its 32-hex submission ID to check your own private
+   quarantine status (quarantined, review requested, held or rejected). This
+   never exposes other publishers' submissions or approves public releases.
+   Token rotation and revocation apply to each request immediately.
 
 The quarantine server depends on separately provisioned POSIX owner-private
 directories, TLS cert/private key and publisher token registry. Only an operator

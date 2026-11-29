@@ -147,6 +147,18 @@ def open_setup(parent):
         run_background("در حال بررسی TLS و سرویس خصوصی (بدون ارسال توکن)...",
                        lambda: connection.probe(cfg), done)
 
+    def authenticate():
+        try:
+            cfg = connection.validate_profile(details())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("خطای تنظیمات", str(exc), parent=window)
+            return
+        def done(reply, error):
+            status.set("توکن حساب در سرویس خصوصی تأیید شد؛ این تأیید به معنی مجوز انتشار نیست."
+                       if error is None else "احراز هویت ناموفق: " + error)
+        run_background("در حال بررسی توکن ذخیره‌شده روی اتصال امن ...",
+                       lambda: connection.authenticate(expected_details=cfg), done)
+
     def delete():
         if not messagebox.askyesno("حذف اتصال",
                                    "اطلاعات اتصال و توکن رمزگذاری‌شده از این ویندوز حذف شوند؟",
@@ -163,6 +175,7 @@ def open_setup(parent):
     for title, callback in (
         ("ذخیرهٔ امن", save),
         ("بررسی TLS", test_connection),
+        ("بررسی حساب", authenticate),
         ("حذف اتصال", delete)
     ):
         button = ttk.Button(actions, text=title, command=callback)
@@ -179,6 +192,7 @@ def open_setup(parent):
     files.pack(fill="x", pady=8)
     candidate = tk.StringVar()
     artifact = tk.StringVar()
+    submission_id = tk.StringVar()
     for title, variable, filetypes in (
         ("فایل اطلاعات انتشار JSON", candidate, [("JSON", "*.json")]),
         ("فایل APK / EXE / MSI / MSIX", artifact,
@@ -203,6 +217,7 @@ def open_setup(parent):
             if error:
                 status.set("ارسال خصوصی رد شد: " + error)
             else:
+                submission_id.set(receipt["submission_id"])
                 status.set("فایل در صف بررسی ذخیره شد؛ شناسه: " +
                            receipt["submission_id"] + " — انتشار خودکار انجام نشده است.")
         run_background("در حال اعتبارسنجی و ارسال امن فایل ...",
@@ -211,4 +226,28 @@ def open_setup(parent):
     upload_button = ttk.Button(frame, text="ارسال برای بررسی (بدون انتشار)", command=submit)
     upload_button.pack(anchor="e", pady=7)
     async_buttons.append(upload_button)
+    tracking = tk.Frame(frame, bg=bg)
+    tracking.pack(fill="x", pady=4)
+    tk.Label(tracking, text="شناسهٔ بستهٔ ارسالی", bg=bg, fg=fg,
+             width=24, anchor="e").pack(side="right")
+    ttk.Entry(tracking, textvariable=submission_id).pack(side="right", fill="x", expand=True, padx=8)
+
+    def track():
+        try:
+            cfg = connection.validate_profile(details())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("خطای تنظیمات", str(exc), parent=window)
+            return
+        reference = submission_id.get().strip()
+        names = {"quarantined": "در قرنطینه", "review_requested": "درخواست بررسی ثبت شده",
+                 "held": "متوقف", "rejected": "رد شده"}
+        def done(reply, error):
+            status.set("پیگیری ناموفق: " + error if error else
+                       "وضعیت خصوصی: " + names[reply["status"]] + " — بدون مجوز انتشار")
+        run_background("در حال پیگیری بستهٔ خصوصی ...",
+                       lambda: connection.submission_status(reference, expected_details=cfg), done)
+
+    track_button = ttk.Button(tracking, text="پیگیری بسته", command=track)
+    track_button.pack(side="left")
+    async_buttons.append(track_button)
     inspect_engines()
