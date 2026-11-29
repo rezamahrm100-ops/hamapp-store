@@ -255,6 +255,31 @@ public final class SignedRepositoryLifecycleTest {
         }
     }
 
+    @Test public void interruptedDownloadRetainsOnlyOneExactCandidateSlot() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        PendingApkCache.clear(context);
+        try {
+            java.io.File first = PendingApkCache.openSlot(context, PIN_A, 20, System.currentTimeMillis());
+            java.nio.file.Files.write(first.toPath(), new byte[]{1, 2, 3});
+            // Reopen without any in-memory transfer state.
+            java.io.File reopened = PendingApkCache.openSlot(context, PIN_A, 20, System.currentTimeMillis());
+            assertEquals(first, reopened);
+            assertEquals(3L, reopened.length());
+            java.io.File second = PendingApkCache.openSlot(context, PIN_B, 20, System.currentTimeMillis());
+            assertFalse(first.exists());
+            assertEquals(0L, second.length());
+            java.nio.file.Files.write(second.toPath(), new byte[21]);
+            assertEquals(0L, PendingApkCache.openSlot(context, PIN_B, 20,
+                    System.currentTimeMillis()).length());
+            java.nio.file.Files.write(second.toPath(), new byte[]{1, 2});
+            assertTrue(second.setLastModified(System.currentTimeMillis() - 25L * 3600000L));
+            assertEquals(0L, PendingApkCache.openSlot(context, PIN_B, 20,
+                    System.currentTimeMillis()).length());
+            PendingApkCache.clear(context);
+            assertFalse(second.exists());
+        } finally { PendingApkCache.clear(context); }
+    }
+
     @Test public void resumeAcceptsOnlyTheExactRemainingSignedInterval() {
         assertTrue(EmbeddedApkInstaller.exactRemainingRange("bytes 100-199/200", 100, 200));
         assertFalse(EmbeddedApkInstaller.exactRemainingRange("bytes 0-199/200", 100, 200));

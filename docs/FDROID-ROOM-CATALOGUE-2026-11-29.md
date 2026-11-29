@@ -26,3 +26,9 @@ The first compiled APK passed Java compilation and lint, but the merged
 manifest inherited QUERY_ALL_PACKAGES from the official dependency. Explicit
 manifest removal preserves the scoped visibility policy; final APK permission
 allowlist remains unchanged and is required to pass on the new head.
+
+The next attempt had a source lint false positive on the removal marker itself,
+plus Maven HTTP 429 on a separate workflow. Suppress only the single lint rule
+on the explicit removal element; retain lint elsewhere and the unchanged
+compiled APK permission allowlist. Integrate the already-merged PR #108
+resume feature and test, retaining the current main tree as the merge base.
