@@ -13,6 +13,15 @@ remains mandatory; owner signing keys, real publisher approval, public
 release and physical-device acceptance remain separate gates.
 
 
+## 2026-11-29 CONTINUATION CHECKPOINT
+
+PR #103 and #104 merged; last accepted review head and main commit are in
+docs/ENGINEERING-STATE.md. Do not repeat integrated bundle or publisher
+auth/status work. Proposed signed installed-update discovery is pending CI;
+verify exact head before accepting. Keep remaining official database/delta,
+trusted mirrors, persistent download, publication and production setup gates.
+No commercial/payment functionality.
+
 ## 2026-11-08 POST-PR #98/#99 OWNER-PUBLISHER ENGINEERING STATUS
 
 Latest accepted source SHA `a7d2cd46064a900051f3171985c60a831513bc20`. PR #98 integrates private

@@ -3,6 +3,9 @@
     <!-- Embedded signed-index download + explicit Android OS install approval. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Core app-store function: explicit on-device update discovery, including
+         non-launcher packages. No inventory upload, analytics or background scan. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"

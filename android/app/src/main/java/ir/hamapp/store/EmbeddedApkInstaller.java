@@ -67,6 +67,8 @@ public final class EmbeddedApkInstaller {
                 !base.getHost().equalsIgnoreCase(location.getHost()) ||
                 !location.getPath().startsWith(base.getPath()))
             throw new IOException("package redirected away from verified repository");
+        requireActive(activity, source, cancelled);
+        InternalFdroidStore.requireCurrentCandidate(activity, source, app);
         File file = File.createTempFile("hamapp-verified-", ".apk", activity.getCacheDir());
         try {
             // A partial file is private, ephemeral and bound to this one
@@ -197,16 +199,17 @@ public final class EmbeddedApkInstaller {
         // Android's OS installer independently enforces signer and downgrade
         // checks even when an installed package is invisible to this app.
         try {
-            PackageInfo installed = pm.getPackageInfo(app.id, 0);
-            if (installed.getLongVersionCode() >= app.code)
-                throw new IOException("installed application is up-to-date or newer");
+            PackageInfo installed = pm.getPackageInfo(app.id, PackageManager.GET_SIGNING_CERTIFICATES);
+            InstalledPackageState.Snapshot snapshot = InstalledPackageState.from(installed);
+            if (snapshot == null || !snapshot.acceptsUpdate(app.code, app.signerSha256))
+                throw new IOException("installed application signer or version is incompatible");
         } catch (PackageManager.NameNotFoundException notInstalledOrVisible) {
             // No existing package visible. OS session still validates update.
         }
     }
 
-    private static void commit(Activity activity, File verified, InternalFdroidStore.App app)
-            throws Exception {
+    private static void commit(Activity activity, File verified, InternalFdroidStore.App app,
+            InternalFdroidStore.Source source, AtomicBoolean cancelled) throws Exception {
         PackageInstaller manager = activity.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                 PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -221,7 +224,10 @@ public final class EmbeddedApkInstaller {
                  OutputStream output = session.openWrite("base.apk", 0, app.apkBytes)) {
                 byte[] buf = new byte[65536];
                 int n;
-                while ((n = input.read(buf)) != -1) output.write(buf, 0, n);
+                while ((n = input.read(buf)) != -1) {
+                    requireActive(activity, source, cancelled);
+                    output.write(buf, 0, n);
+                }
                 session.fsync(output);
             }
             Intent callback = new Intent(activity, InstallResultActivity.class);
@@ -230,6 +236,7 @@ public final class EmbeddedApkInstaller {
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
             PendingIntent pending = PendingIntent.getActivity(activity, id, callback, flags);
+            requireActive(activity, source, cancelled);
             session.commit(pending.getIntentSender());
             committed = true;
         } finally {
@@ -292,7 +299,7 @@ public final class EmbeddedApkInstaller {
                 if (source.personal && !UserRepoSettings.isRegistered(
                         activity, source.url, source.fingerprint))
                     throw new IOException("personal repository trust was removed");
-                commit(activity, file, app);
+                commit(activity, file, app, source, cancelled);
             } catch (Exception ex) {
                 error = "بسته دریافت یا اعتبارسنجی/نصب نشد؛ هَماپ هیچ بستهٔ تأییدنشده‌ای نصب نمی‌کند.";
             } finally {

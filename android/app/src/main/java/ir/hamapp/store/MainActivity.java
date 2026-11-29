@@ -181,7 +181,17 @@ public final class MainActivity extends Activity {
         MaterialButton periodic = actionButton("بررسی دوره‌ای مخزن‌ها", false);
         periodic.setContentDescription("مدیریت بررسی روزانهٔ امضای مخزن‌ها؛ بدون نصب خودکار");
         periodic.setOnClickListener(view -> SignedRepositoryRefresh.openSettings(this));
-        main.addView(periodic, margin(0, 8));
+        MaterialButton updates = actionButton("به‌روزرسانی‌ها", false);
+        updates.setContentDescription("بررسی محلی برنامه‌های نصب‌شده و مخزن‌های امضاشده");
+        updates.setOnClickListener(view -> InternalFdroidStore.openUpdates(this, repo));
+        LinearLayout updateRow = new LinearLayout(this);
+        updateRow.setOrientation(LinearLayout.HORIZONTAL);
+        updateRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        updateRow.addView(periodic, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        updateRow.addView(updates, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        main.addView(updateRow, margin(0, 8));
 
         query = new TextInputEditText(this);
         query.setTextColor(white);

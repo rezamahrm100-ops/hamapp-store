@@ -30,6 +30,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -393,8 +395,8 @@ public final class InternalFdroidStore {
         reader.endObject();
         String picked = persian != null ? persian : english != null ? english :
                 fallback != null ? fallback : "";
-        return picked.replace('\n', ' ').replace('\r', ' ').trim()
-                .substring(0, Math.min(MAX_FIELD, picked.trim().length()));
+        String normalized = picked.replace('\n', ' ').replace('\r', ' ').trim();
+        return normalized.substring(0, Math.min(MAX_FIELD, normalized.length()));
     }
 
     private static String[] metadata(JsonReader reader) throws IOException {
@@ -497,6 +499,11 @@ public final class InternalFdroidStore {
     }
 
     private static App parsePackage(JsonReader reader, String id) throws IOException {
+        return parsePackage(reader, id, null);
+    }
+
+    private static App parsePackage(JsonReader reader, String id,
+            InstalledPackageState.Snapshot installed) throws IOException {
         String title = "", summary = "";
         Candidate best = null;
         reader.beginObject();
@@ -516,7 +523,9 @@ public final class InternalFdroidStore {
                         continue;
                     }
                     Candidate c = version(reader);
-                    if (c.valid() && (best == null || c.code > best.code)) best = c;
+                    if (c.valid() && (installed == null ||
+                            installed.acceptsUpdate(c.code, c.signerSha256)) &&
+                            (best == null || c.code > best.code)) best = c;
                 }
                 reader.endObject();
             } else reader.skipValue();
@@ -524,6 +533,160 @@ public final class InternalFdroidStore {
         reader.endObject();
         return best == null ? null :
                 new App(id, title.isEmpty() ? id : title, summary, best);
+    }
+
+    // The existing JAR/byte verification and parsing share the same lock so
+    // a periodic refresh cannot swap the private index between those steps.
+    private static synchronized List<App> browseVerified(Context context,
+            Source source, String query, boolean offline) throws Exception {
+        File file = offline ? verifiedOfflineIndex(context, source) : verifiedIndex(context, source);
+        List<App> found = matching(file, query);
+        requireStillTrusted(context, source);
+        return found;
+    }
+
+    static List<App> matchingUpdates(File verifiedJson,
+            Map<String, InstalledPackageState.Snapshot> installed) throws Exception {
+        List<App> updates = new ArrayList<>();
+        try (JsonReader reader = new JsonReader(new InputStreamReader(
+                new BufferedInputStream(new FileInputStream(verifiedJson)),
+                StandardCharsets.UTF_8))) {
+            reader.beginObject();
+            int count = 0;
+            while (reader.hasNext()) {
+                String root = reader.nextName();
+                if (!"packages".equals(root) || reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue();
+                    continue;
+                }
+                reader.beginObject();
+                while (reader.hasNext()) {
+                    String id = reader.nextName();
+                    if (++count > MAX_PACKAGES) throw new IOException("unbounded repository index");
+                    InstalledPackageState.Snapshot snapshot = installed.get(id);
+                    if (snapshot == null) { reader.skipValue(); continue; }
+                    App app = parsePackage(reader, id, snapshot);
+                    if (app != null) updates.add(app);
+                }
+                reader.endObject();
+            }
+            reader.endObject();
+        }
+        updates.sort((a, b) -> a.title.compareToIgnoreCase(b.title));
+        return updates;
+    }
+
+    private static synchronized List<App> verifiedUpdates(Context context,
+            Source source, Map<String, InstalledPackageState.Snapshot> installed) throws Exception {
+        List<App> results = matchingUpdates(verifiedIndex(context, source), installed);
+        requireStillTrusted(context, source);
+        return results;
+    }
+
+    // Before any install, re-read the *current* signed index. A candidate
+    // removed by a newer repository snapshot may no longer be installed.
+    static synchronized void requireCurrentCandidate(Context context, Source source, App app)
+            throws Exception {
+        Map<String, InstalledPackageState.Snapshot> installed = new HashMap<>();
+        installed.put(app.id, new InstalledPackageState.Snapshot(
+                app.code - 1, app.signerSha256));
+        for (App current : verifiedUpdates(context, source, installed)) {
+            if (current.id.equals(app.id) && current.code == app.code &&
+                    current.apkBytes == app.apkBytes && current.apkName.equals(app.apkName) &&
+                    current.apkSha256.equalsIgnoreCase(app.apkSha256) &&
+                    current.version.equals(app.version) &&
+                    new java.util.HashSet<>(current.signerSha256).equals(
+                            new java.util.HashSet<>(app.signerSha256))) return;
+        }
+        throw new IOException("candidate no longer matches current signed index");
+    }
+
+    private static final class UpdateChoice {
+        final Source source;
+        final App app;
+        final long installedCode;
+        UpdateChoice(Source source, App app, long installedCode) {
+            this.source = source; this.app = app; this.installedCode = installedCode;
+        }
+    }
+
+    public static void openUpdates(Activity activity, org.json.JSONObject approved) {
+        new AlertDialog.Builder(activity)
+                .setTitle("به‌روزرسانی برنامه‌های نصب‌شده")
+                .setMessage("فقط با درخواست شما، فهرست محلی برنامه‌های نصب‌شده با مخزن‌های امضاشده " +
+                        "مقایسه می‌شود. نام برنامه‌های نصب‌شده به مخزن یا سرور ارسال نمی‌شود. " +
+                        "هر نصب یا ارتقا نیازمند تأیید جداگانهٔ اندروید است.")
+                .setNegativeButton("لغو", null)
+                .setPositiveButton("بررسی به‌روزرسانی‌ها", (d, w) -> scanUpdates(activity, approved))
+                .show();
+    }
+
+    private static void scanUpdates(Activity activity, org.json.JSONObject approved) {
+        ProgressBar bar = new ProgressBar(activity);
+        AlertDialog progress = new AlertDialog.Builder(activity)
+                .setTitle("بررسی نسخه‌ها و امضای مخزن‌ها").setView(bar)
+                .setCancelable(false).create();
+        progress.show();
+        new Thread(() -> {
+            List<UpdateChoice> found = new ArrayList<>();
+            int failed = 0;
+            int checked = 0;
+            String fatal = null;
+            try {
+                Map<String, InstalledPackageState.Snapshot> installed =
+                        InstalledPackageState.read(activity);
+                List<Source> sources = new ArrayList<>();
+                sources.add(Source.official());
+                if (approved != null)
+                    sources.add(Source.owner(approved.getString("url"), approved.getString("fingerprint")));
+                for (UserRepoSettings.Repository repository : UserRepoSettings.saved(activity))
+                    sources.add(Source.personal(repository.url, repository.fingerprint));
+                for (Source source : sources) {
+                    if (activity.isFinishing() || activity.isDestroyed()) break;
+                    try {
+                        for (App app : verifiedUpdates(activity, source, installed))
+                            found.add(new UpdateChoice(source, app, installed.get(app.id).versionCode));
+                        checked++;
+                    } catch (Exception ex) { failed++; }
+                }
+            } catch (Exception ex) {
+                fatal = "فهرست نصب‌شده یا تنظیمات مخزن‌ها قابل بررسی نبود.";
+            }
+            final int errors = failed, successful = checked;
+            final String problem = fatal;
+            activity.runOnUiThread(() -> {
+                progress.dismiss();
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (problem != null) {
+                    new AlertDialog.Builder(activity).setMessage(problem)
+                            .setPositiveButton("بستن", null).show();
+                    return;
+                }
+                String status = "مخزن‌های تأییدشده: " + successful +
+                        " | مخزن‌های ناموفق: " + errors;
+                if (found.isEmpty()) {
+                    new AlertDialog.Builder(activity).setTitle("نتیجهٔ بررسی")
+                            .setMessage(status + (errors == 0 ?
+                                    "\nبه‌روزرسانی سازگار با امضای نصب‌شده پیدا نشد." :
+                                    "\nنتیجه کامل نیست؛ بعضی مخزن‌ها قابل تأیید نبودند."))
+                            .setPositiveButton("بستن", null).show();
+                    return;
+                }
+                // Do not silently select a different repository when the same
+                // package exists in several independently pinned sources.
+                String[] labels = new String[found.size()];
+                for (int i = 0; i < found.size(); i++) {
+                    UpdateChoice choice = found.get(i);
+                    labels[i] = choice.app.title + " | " + choice.installedCode +
+                            " → " + choice.app.code + "\n" + choice.source.url;
+                }
+                new AlertDialog.Builder(activity).setTitle("به‌روزرسانی‌ها | " + status)
+                        .setItems(labels, (dialog, index) -> {
+                            UpdateChoice choice = found.get(index);
+                            details(activity, choice.source, choice.app, false);
+                        }).setNegativeButton("بستن", null).show();
+            });
+        }, "hamapp-signed-update-check").start();
     }
 
     /** Stream the full, hash-verified index without loading ~70MB of JSON into the app heap. */
@@ -620,9 +783,7 @@ public final class InternalFdroidStore {
             List<App> matched = null;
             String error = null;
             try {
-                File verified = offline
-                        ? verifiedOfflineIndex(activity, source) : verifiedIndex(activity, source);
-                matched = matching(verified, query);
+                matched = browseVerified(activity, source, query, offline);
             } catch (Exception ex) {
                 error = offline
                         ? "فهرست آفلاینِ معتبر موجود نیست. ابتدا مخزن را آنلاین با امضای معتبر بارگذاری کنید."
