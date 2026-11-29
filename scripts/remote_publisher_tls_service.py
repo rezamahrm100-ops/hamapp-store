@@ -96,7 +96,17 @@ class RemoteHandler(IntakeHandler):
             result["status"] = "authenticated"
         else:
             try:
-                folder, receipt = inbox.load(self.server.quarantine_root, submission_id)
+                # Select an existing owner-controlled directory name, never
+                # use request data to construct a filesystem path.
+                root = self.server.quarantine_root
+                entries = list(root.iterdir())
+                if len(entries) > 10000:
+                    raise inbox.QuarantineError("submission unavailable")
+                selected = next((entry.name for entry in entries
+                                 if entry.name == submission_id), None)
+                if selected is None:
+                    raise inbox.QuarantineError("submission unavailable")
+                folder, receipt = inbox.load(root, selected)
                 if receipt.get("claimed_publisher") != claimed:
                     raise inbox.QuarantineError("submission unavailable")
                 status, _, _ = inbox.verify_events(folder)

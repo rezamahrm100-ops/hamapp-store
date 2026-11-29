@@ -160,7 +160,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
         bearer = self.headers.get("Authorization", "")
         if (len(self.headers.get_all("X-HamApp-Publisher", [])) != 1
                 or len(self.headers.get_all("Authorization", [])) != 1
-                or not release_integrity.ID.fullmatch(claimed)
+                or not release_integrity.valid_id(claimed)
                 or not bearer.startswith("Bearer ")
                 or len(bearer) > 150 or len(bearer) < 40):
             self._reply(401, {"error": "unauthorized"})
@@ -208,7 +208,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
             quota(self.server.quarantine_root, claimed, size)
             ext = Path(urlsplit(release["asset_url"]).path).suffix.lower()
             with tempfile.TemporaryDirectory(prefix="hamapp-incoming-", dir=self.server.temp_dir) as tmp:
-                path = Path(tmp) / ("candidate" + ext)
+                path = Path(tmp) / release_integrity.candidate_filename(ext)
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
                 digest = hashlib.sha256()
                 with os.fdopen(fd, "wb") as destination:

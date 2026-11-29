@@ -19,13 +19,45 @@ class IntegrityError(ValueError):
     pass
 
 
+def valid_id(value):
+    # Linear validation of untrusted names, with GitHub repository length bound.
+    return (isinstance(value, str) and 1 <= len(value) <= 100
+            and all(part and all(c in "abcdefghijklmnopqrstuvwxyz0123456789"
+                                 for c in part) for part in value.split("-")))
+
+
+def valid_version(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 128:
+        return False
+    core, sep, suffix = value.partition("-")
+    parts = core.split(".")
+    return (len(parts) == 3 and all(p and p.isascii() and p.isdecimal() for p in parts)
+            and (not sep or bool(suffix) and all(c in
+                "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-" for c in suffix)))
+
+
+def candidate_filename(extension):
+    # Select a trusted constant, never concatenate a remotely supplied suffix.
+    if extension == ".apk":
+        return "candidate.apk"
+    if extension == ".exe":
+        return "candidate.exe"
+    if extension == ".msi":
+        return "candidate.msi"
+    if extension == ".msix":
+        return "candidate.msix"
+    if extension == ".msixbundle":
+        return "candidate.msixbundle"
+    raise IntegrityError("unsupported candidate extension")
+
+
 def validate_manifest(m):
     expected = {"app_id", "platform", "version", "asset_url", "sha256", "size_bytes"}
     if not isinstance(m, dict) or set(m) != expected:
         raise IntegrityError("invalid manifest schema")
-    if not isinstance(m["app_id"], str) or not ID.fullmatch(m["app_id"]):
+    if not valid_id(m["app_id"]):
         raise IntegrityError("invalid app_id")
-    if not isinstance(m["version"], str) or not VERSION.fullmatch(m["version"]):
+    if not valid_version(m["version"]):
         raise IntegrityError("invalid version")
     if m["platform"] not in PLATFORMS:
         raise IntegrityError("invalid platform")
@@ -46,7 +78,7 @@ def validate_manifest(m):
     if not valid:
         raise IntegrityError("untrusted asset_url")
     parts = parsed.path.strip("/").split("/")
-    if (len(parts) != 6 or parts[0] != OWNER or not ID.fullmatch(parts[1])
+    if (len(parts) != 6 or parts[0] != OWNER or not valid_id(parts[1])
             or parts[2:4] != ["releases", "download"]):
         raise IntegrityError("untrusted release path")
     if parts[4] not in {m["version"], "v" + m["version"]}:
