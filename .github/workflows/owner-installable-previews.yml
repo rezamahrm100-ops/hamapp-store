@@ -8,6 +8,8 @@ on:
       - 'scripts/build_ui_contract.py'
       - 'tests/test_build_ui_contract.py'
       - 'scripts/package_owner_preview.py'
+      - 'scripts/assemble_owner_delivery.py'
+      - 'tests/test_assemble_owner_delivery.py'
       - 'scripts/HamApp-Verify-Preview.cmd'
       - 'tests/test_package_owner_preview.py'
       - 'android/**'
@@ -28,6 +30,8 @@ on:
       - 'scripts/build_ui_contract.py'
       - 'tests/test_build_ui_contract.py'
       - 'scripts/package_owner_preview.py'
+      - 'scripts/assemble_owner_delivery.py'
+      - 'tests/test_assemble_owner_delivery.py'
       - 'tests/test_package_owner_preview.py'
       - 'android/**'
       - 'deployment/**'
@@ -297,3 +301,42 @@ jobs:
         run: |
           '### HamApp Windows portable EXE + unsigned per-user NSIS installer (owner test)' | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           "Source SHA: $env:GITHUB_SHA. This is NOT production Authenticode signed, publicly approved or owner-device verified." | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+  integrated-owner-bundle:
+    needs: [android, windows, service-kit]
+    if: github.repository == 'rezamahrm100-ops/hamapp-store' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: HamApp-Android-Owner-Test-APK
+          path: dist/owner-preview/android
+      - uses: actions/download-artifact@v4
+        with:
+          name: HamApp-Windows-Owner-Test-EXE-Setup
+          path: dist/owner-preview/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: HamApp-Private-Service-Ready-To-Configure
+          path: dist/owner-preview/service
+      - name: Verify same-source owner delivery and create one test ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_assemble_owner_delivery.py' -v
+          mkdir -p dist/integrated-owner
+          python3 scripts/assemble_owner_delivery.py --root dist/owner-preview --source-sha "$GITHUB_SHA" --output dist/integrated-owner/HamApp-Owner-Test-Bundle.zip
+          cd dist/integrated-owner
+          sha256sum HamApp-Owner-Test-Bundle.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HamApp-Integrated-Owner-Test-Bundle
+          path: dist/integrated-owner/
+          retention-days: 30
+          if-no-files-found: error

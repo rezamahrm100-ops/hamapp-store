@@ -1,5 +1,18 @@
 # Milestones and acceptance gates
 
+## OWNER SCOPE OVERRIDE — 2026-11-29
+
+HamApp is a **non-commercial software distribution and management system**.
+The owner explicitly excludes a commercial marketplace, payments, checkout,
+billing, subscriptions for purchase, commissions and monetization. These
+are NOT acceptance gaps and must not be added. Retain free software catalogues,
+trusted publisher identities, private submissions, review/promotion/revocation,
+native Android and Windows lifecycle, RTL web/PWA, owner configuration,
+security and installable delivery. Full engineering closure of that scope
+remains mandatory; owner signing keys, real publisher approval, public
+release and physical-device acceptance remain separate gates.
+
+
 ## V0 — first repository (implemented in this bundle)
 - Public storefront + Persian RTL responsive UI.
 - Client-side filters and search; initial app entries explicitly **planned**.
@@ -22,8 +35,8 @@
 - Publisher/admin dashboard, app screenshots, release notes, categories, multilingual support, download stats with consent, release review.
 - Gate: verified security boundaries, installer prompt behavior, upgrade workflows and disaster recovery.
 
-## V3 — multi-publisher marketplace (NOT yet implemented)
-- Developer roles, signed publishing identities, moderation and malware review, private team distribution, optional payments.
+## V3 — non-commercial multi-publisher distribution (NOT yet implemented)
+- Developer roles, signed publishing identities, moderation and malware review, private team distribution.
 - Gate: tenant isolation and external security review.
 
 ## Scope / cost

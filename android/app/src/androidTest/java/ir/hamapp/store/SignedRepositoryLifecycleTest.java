@@ -152,6 +152,16 @@ public final class SignedRepositoryLifecycleTest {
         }
     }
 
+    @Test public void resumeAcceptsOnlyTheExactRemainingSignedInterval() {
+        assertTrue(EmbeddedApkInstaller.exactRemainingRange("bytes 100-199/200", 100, 200));
+        assertFalse(EmbeddedApkInstaller.exactRemainingRange("bytes 0-199/200", 100, 200));
+        assertFalse(EmbeddedApkInstaller.exactRemainingRange("bytes 100-198/200", 100, 200));
+        assertFalse(EmbeddedApkInstaller.exactRemainingRange("bytes 100-199/201", 100, 200));
+        assertFalse(EmbeddedApkInstaller.exactRemainingRange(null, 100, 200));
+        assertFalse(EmbeddedApkInstaller.exactRemainingRange("bytes 0-199/200", 0, 200));
+        assertFalse(EmbeddedApkInstaller.exactRemainingRange("bytes 200-199/200", 200, 200));
+    }
+
     @Test public void offlineIndexWithNoVerifiedReceiptNeverOpens() {
         run((activity, prefs) -> {
             UserRepoSettings.addForUser(activity, A, PIN_A);
