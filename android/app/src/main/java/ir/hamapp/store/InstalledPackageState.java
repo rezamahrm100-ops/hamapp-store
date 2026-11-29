@@ -13,7 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Native OS inventory adapter. Never transfers package names off the device. */
+/** Scoped native OS inventory adapter. Only OS-visible packages are returned.
+ * Never transfers package names off the device. No broad inventory permission. */
 final class InstalledPackageState {
     private InstalledPackageState() {}
 

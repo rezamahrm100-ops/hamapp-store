@@ -182,7 +182,7 @@ public final class MainActivity extends Activity {
         periodic.setContentDescription("مدیریت بررسی روزانهٔ امضای مخزن‌ها؛ بدون نصب خودکار");
         periodic.setOnClickListener(view -> SignedRepositoryRefresh.openSettings(this));
         MaterialButton updates = actionButton("به‌روزرسانی‌ها", false);
-        updates.setContentDescription("بررسی محلی برنامه‌های نصب‌شده و مخزن‌های امضاشده");
+        updates.setContentDescription("بررسی محلی برنامه‌های قابل مشاهده و مخزن‌های امضاشده");
         updates.setOnClickListener(view -> InternalFdroidStore.openUpdates(this, repo));
         LinearLayout updateRow = new LinearLayout(this);
         updateRow.setOrientation(LinearLayout.HORIZONTAL);

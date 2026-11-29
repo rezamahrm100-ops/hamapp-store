@@ -613,8 +613,9 @@ public final class InternalFdroidStore {
     public static void openUpdates(Activity activity, org.json.JSONObject approved) {
         new AlertDialog.Builder(activity)
                 .setTitle("به‌روزرسانی برنامه‌های نصب‌شده")
-                .setMessage("فقط با درخواست شما، فهرست محلی برنامه‌های نصب‌شده با مخزن‌های امضاشده " +
-                        "مقایسه می‌شود. نام برنامه‌های نصب‌شده به مخزن یا سرور ارسال نمی‌شود. " +
+                .setMessage("فقط با درخواست شما، فهرست محلی برنامه‌هایی که اندروید اجازهٔ مشاهدهٔ آن‌ها را می‌دهد " +
+                        "با مخزن‌های امضاشده مقایسه می‌شود. برنامه‌های پنهان ممکن است در نتیجه نباشند. " +
+                        "نام برنامه‌های نصب‌شده به مخزن یا سرور ارسال نمی‌شود. " +
                         "هر نصب یا ارتقا نیازمند تأیید جداگانهٔ اندروید است.")
                 .setNegativeButton("لغو", null)
                 .setPositiveButton("بررسی به‌روزرسانی‌ها", (d, w) -> scanUpdates(activity, approved))
@@ -667,7 +668,7 @@ public final class InternalFdroidStore {
                 if (found.isEmpty()) {
                     new AlertDialog.Builder(activity).setTitle("نتیجهٔ بررسی")
                             .setMessage(status + (errors == 0 ?
-                                    "\nبه‌روزرسانی سازگار با امضای نصب‌شده پیدا نشد." :
+                                    "\nبه‌روزرسانی سازگار برای برنامه‌های قابل مشاهده پیدا نشد." :
                                     "\nنتیجه کامل نیست؛ بعضی مخزن‌ها قابل تأیید نبودند."))
                             .setPositiveButton("بستن", null).show();
                     return;

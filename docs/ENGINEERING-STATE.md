@@ -28,9 +28,11 @@ release and physical-device acceptance remain separate gates.
   Main rebuild/acceptance is distinct from PR results.
 - Proposed next batch: local installed-package version/signer discovery across
   pinned signed sources, explicit update UI, revalidation before installation.
-  Uses native Android package manager (QUERY_ALL_PACKAGES for app-store purpose,
-  local only) and existing upstream F-Droid signature verifier. No background
-  inventory collection, automatic installation or public approval. Pending tests.
+  Uses native Android package manager with scoped launcher visibility and
+  existing upstream F-Droid signature verifier. Initial broad inventory permission
+  failed the existing privacy guards and was removed; non-visible apps may be
+  omitted. No background inventory collection, inventory upload, automatic
+  installation or public approval. Pending tests.
   This does NOT replace the outstanding upstream Room/delta/downloader migration.
 
 ## 2026-11-29 PROPOSED engineering batch (NOT yet accepted)
