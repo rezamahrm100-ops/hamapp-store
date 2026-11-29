@@ -13,6 +13,15 @@ remains mandatory; owner signing keys, real publisher approval, public
 release and physical-device acceptance remain separate gates.
 
 
+## 2026-11-29 CONTINUATION: PR #105–#107 MERGED
+
+Verified review heads and main SHAs are recorded in docs/ENGINEERING-STATE.md.
+Do not repeat scoped installed update discovery, versioned private signing
+and local atomic Git revocation review. New proposed explicit single-slot
+APK transfer resume remains pending CI; it does not provide background
+download, official F-Droid database/delta/mirror integration or publication.
+Keep real production trust, owner approval and device gates separate.
+
 ## VERIFIED PR #98 AND PR #99 SOURCE-INTEGRATION CHECKPOINT — 2026-11-08
 
 Trusted main source SHA `a7d2cd46064a900051f3171985c60a831513bc20`. PR #98 integrated the real
