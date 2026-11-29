@@ -21,3 +21,8 @@ strict same-origin HTTPS transport and installer checks are unchanged.
 
 Upstream API: https://fdroid.gitlab.io/fdroidclient/libs/database/
 Published library: https://central.sonatype.com/namespace/org.fdroid
+
+The first compiled APK passed Java compilation and lint, but the merged
+manifest inherited QUERY_ALL_PACKAGES from the official dependency. Explicit
+manifest removal preserves the scoped visibility policy; final APK permission
+allowlist remains unchanged and is required to pass on the new head.
