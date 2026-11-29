@@ -68,29 +68,31 @@ public final class EmbeddedApkInstaller {
                 !location.getPath().startsWith(base.getPath()))
             throw new IOException("package redirected away from verified repository");
         File file = File.createTempFile("hamapp-verified-", ".apk", activity.getCacheDir());
-        HttpsURLConnection conn = (HttpsURLConnection) location.openConnection();
-        conn.setConnectTimeout(14000);
-        conn.setReadTimeout(30000);
-        conn.setInstanceFollowRedirects(false);
-        conn.setRequestMethod("GET");
-        long total = 0;
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try {
-            if (conn.getResponseCode() != 200) throw new IOException("APK download failed");
-            try (InputStream input = new BufferedInputStream(conn.getInputStream());
-                 OutputStream output = new BufferedOutputStream(new FileOutputStream(file))) {
+            // A partial file is private, ephemeral and bound to this one
+            // signed candidate. Retry only within this explicit install action.
+            for (int attempt = 0; attempt < 3 && file.length() < app.apkBytes; attempt++) {
+                requireActive(activity, source, cancelled);
+                try {
+                    transfer(location, file, app.apkBytes, cancelled);
+                } catch (RejectedTransfer ex) {
+                    throw ex;
+                } catch (IOException transientFailure) {
+                    requireActive(activity, source, cancelled);
+                    if (attempt == 2) throw transientFailure;
+                }
+            }
+            requireActive(activity, source, cancelled);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new BufferedInputStream(new FileInputStream(file))) {
                 byte[] buffer = new byte[65536];
                 int n;
                 while ((n = input.read(buffer)) != -1) {
-                    if (cancelled.get()) throw new IOException("download cancelled");
-                    total += n;
-                    if (total > app.apkBytes || total > MAX_APK_BYTES)
-                        throw new IOException("APK exceeds signed size");
+                    requireActive(activity, source, cancelled);
                     digest.update(buffer, 0, n);
-                    output.write(buffer, 0, n);
                 }
             }
-            if (total != app.apkBytes ||
+            if (file.length() != app.apkBytes ||
                     !InternalFdroidStore.hex(digest.digest()).equalsIgnoreCase(app.apkSha256))
                 throw new IOException("APK digest does not match signed repository");
             validateApk(activity, file, app);
@@ -98,6 +100,71 @@ public final class EmbeddedApkInstaller {
         } catch (Exception ex) {
             file.delete();
             throw ex;
+        }
+    }
+
+    private static void requireActive(Activity activity, InternalFdroidStore.Source source,
+            AtomicBoolean cancelled) throws IOException {
+        if (cancelled.get()) throw new IOException("download cancelled");
+        if (source.personal && !UserRepoSettings.isRegistered(activity, source.url, source.fingerprint))
+            throw new IOException("personal repository trust was removed");
+    }
+
+    private static final class RejectedTransfer extends IOException {
+        RejectedTransfer(String message) { super(message); }
+    }
+
+    // Only the exact remaining signed byte interval may be appended. A 200
+    // response to a Range request means restart, never append a full APK.
+    static boolean exactRemainingRange(String header, long offset, long total) {
+        return offset > 0 && offset < total &&
+                ("bytes " + offset + "-" + (total - 1) + "/" + total).equals(header);
+    }
+
+    private static void transfer(URL location, File file, long expected,
+            AtomicBoolean cancelled) throws IOException {
+        long offset = file.length();
+        HttpsURLConnection conn = (HttpsURLConnection) location.openConnection();
+        conn.setConnectTimeout(14000);
+        conn.setReadTimeout(30000);
+        conn.setInstanceFollowRedirects(false);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("Accept-Encoding", "identity");
+        if (offset > 0) conn.setRequestProperty("Range", "bytes=" + offset + "-");
+        try {
+            int status = conn.getResponseCode();
+            if (status == 200) {
+                offset = 0;
+            } else if (status == 206 && exactRemainingRange(
+                    conn.getHeaderField("Content-Range"), offset, expected)) {
+                // A verified range can be appended; the complete SHA is checked later.
+            } else if (status == 408 || status == 429 || status >= 500 && status <= 599) {
+                throw new IOException("temporary repository HTTP failure");
+            } else {
+                throw new RejectedTransfer("invalid APK response or content range");
+            }
+            String encoding = conn.getHeaderField("Content-Encoding");
+            if (encoding != null && !"identity".equalsIgnoreCase(encoding))
+                throw new RejectedTransfer("unexpected content encoding");
+            long advertised = conn.getContentLengthLong();
+            if (advertised >= 0 && advertised != expected - offset)
+                throw new RejectedTransfer("APK response length does not match signed size");
+            long total = offset;
+            // Open the response before replacing a partial file: a failed
+            // connection must not destroy the valid prefix.
+            try (InputStream input = new BufferedInputStream(conn.getInputStream());
+                 OutputStream output = new BufferedOutputStream(new FileOutputStream(file, offset > 0))) {
+                byte[] buffer = new byte[65536];
+                int n;
+                while ((n = input.read(buffer)) != -1) {
+                    if (cancelled.get()) throw new RejectedTransfer("download cancelled");
+                    total += n;
+                    if (total > expected || total > MAX_APK_BYTES)
+                        throw new RejectedTransfer("APK exceeds signed size");
+                    output.write(buffer, 0, n);
+                }
+            }
+            if (total != expected) throw new IOException("APK transfer interrupted");
         } finally {
             conn.disconnect();
         }
@@ -214,6 +281,7 @@ public final class EmbeddedApkInstaller {
                 .setView(spinner)
                 .setNegativeButton("لغو", (d,w) -> cancelled.set(true))
                 .create();
+        dialog.setOnCancelListener(d -> cancelled.set(true));
         dialog.show();
         new Thread(() -> {
             String error = null;

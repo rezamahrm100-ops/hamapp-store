@@ -1,5 +1,18 @@
 # HamApp — ONE-RUN FULL TECHNICAL CLOSURE CONTRACT
 
+## OWNER SCOPE OVERRIDE — 2026-11-29
+
+HamApp is a **non-commercial software distribution and management system**.
+The owner explicitly excludes a commercial marketplace, payments, checkout,
+billing, subscriptions for purchase, commissions and monetization. These
+are NOT acceptance gaps and must not be added. Retain free software catalogues,
+trusted publisher identities, private submissions, review/promotion/revocation,
+native Android and Windows lifecycle, RTL web/PWA, owner configuration,
+security and installable delivery. Full engineering closure of that scope
+remains mandatory; owner signing keys, real publisher approval, public
+release and physical-device acceptance remain separate gates.
+
+
 Status: **binding priority for the next engineering execution**, effective 2026-11-02.
 Supersedes any older handoff instructions that encourage advancing only one small defect, adding another paper-only gate, or ending after a status report. It does **not** supersede safety, owner permissions, verified release evidence or rules on self-hosted runners.
 

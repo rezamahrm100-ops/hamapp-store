@@ -1,5 +1,18 @@
 # HamApp — stable entry point for the next execution
 
+## OWNER SCOPE OVERRIDE — 2026-11-29
+
+HamApp is a **non-commercial software distribution and management system**.
+The owner explicitly excludes a commercial marketplace, payments, checkout,
+billing, subscriptions for purchase, commissions and monetization. These
+are NOT acceptance gaps and must not be added. Retain free software catalogues,
+trusted publisher identities, private submissions, review/promotion/revocation,
+native Android and Windows lifecycle, RTL web/PWA, owner configuration,
+security and installable delivery. Full engineering closure of that scope
+remains mandatory; owner signing keys, real publisher approval, public
+release and physical-device acceptance remain separate gates.
+
+
 ## 2026-11-08 POST-PR #98/#99 OWNER-PUBLISHER ENGINEERING STATUS
 
 Latest accepted source SHA `a7d2cd46064a900051f3171985c60a831513bc20`. PR #98 integrates private
