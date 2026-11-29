@@ -152,6 +152,62 @@ public final class SignedRepositoryLifecycleTest {
         }
     }
 
+    @Test public void installedUpdateRequiresStrictlyNewerAndExactSignerSet() {
+        InstalledPackageState.Snapshot old = new InstalledPackageState.Snapshot(7,
+                java.util.Arrays.asList(PIN_A, PIN_B));
+        assertTrue(old.acceptsUpdate(8, java.util.Arrays.asList(PIN_B, PIN_A)));
+        assertFalse(old.acceptsUpdate(7, java.util.Arrays.asList(PIN_A, PIN_B)));
+        assertFalse(old.acceptsUpdate(6, java.util.Arrays.asList(PIN_A, PIN_B)));
+        assertFalse(old.acceptsUpdate(8, java.util.Arrays.asList(PIN_A, PIN_C)));
+        assertFalse(old.acceptsUpdate(8, java.util.Arrays.asList(PIN_A)));
+        assertFalse(old.acceptsUpdate(8, java.util.Arrays.asList(PIN_A, PIN_A)));
+    }
+
+    @Test public void nativeInventoryReadsActualInstalledHamAppSigner() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        InstalledPackageState.Snapshot installed = InstalledPackageState.read(context)
+                .get(context.getPackageName());
+        assertTrue("native OS package inventory omitted HamApp", installed != null);
+        assertTrue(installed.versionCode > 0);
+        assertFalse(installed.signers.isEmpty());
+        assertTrue(installed.acceptsUpdate(installed.versionCode + 1, installed.signers));
+        assertFalse(installed.acceptsUpdate(installed.versionCode, installed.signers));
+    }
+
+    @Test public void signedIndexSelectionFindsNewestMatchingSignerNotNewestWrongSigner() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        java.io.File file = java.io.File.createTempFile("test-update-index-", ".json", context.getCacheDir());
+        try {
+            org.json.JSONObject versions = new org.json.JSONObject();
+            for (int code : new int[]{5, 8, 9}) {
+                String signer = code == 9 ? PIN_B : PIN_A;
+                org.json.JSONObject candidate = new org.json.JSONObject();
+                candidate.put("file", new org.json.JSONObject()
+                        .put("name", "/sample-" + code + ".apk")
+                        .put("sha256", PIN_C).put("size", 100));
+                candidate.put("manifest", new org.json.JSONObject().put("versionCode", code)
+                        .put("versionName", "1.0." + code)
+                        .put("signer", new org.json.JSONObject().put("sha256",
+                                new org.json.JSONArray().put(signer))));
+                versions.put("v" + code, candidate);
+            }
+            org.json.JSONObject doc = new org.json.JSONObject().put("packages",
+                    new org.json.JSONObject().put("ir.example.sample",
+                            new org.json.JSONObject().put("versions", versions)));
+            java.nio.file.Files.write(file.toPath(), doc.toString().getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
+            java.util.Map<String, InstalledPackageState.Snapshot> installed = new java.util.HashMap<>();
+            installed.put("ir.example.sample", new InstalledPackageState.Snapshot(
+                    6, java.util.Collections.singletonList(PIN_A)));
+            List<InternalFdroidStore.App> updates = InternalFdroidStore.matchingUpdates(file, installed);
+            assertEquals(1, updates.size());
+            assertEquals(8, updates.get(0).code);
+            installed.put("ir.example.sample", new InstalledPackageState.Snapshot(
+                    8, java.util.Collections.singletonList(PIN_A)));
+            assertTrue(InternalFdroidStore.matchingUpdates(file, installed).isEmpty());
+        } finally { file.delete(); }
+    }
+
     @Test public void resumeAcceptsOnlyTheExactRemainingSignedInterval() {
         assertTrue(EmbeddedApkInstaller.exactRemainingRange("bytes 100-199/200", 100, 200));
         assertFalse(EmbeddedApkInstaller.exactRemainingRange("bytes 0-199/200", 100, 200));

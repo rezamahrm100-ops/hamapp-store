@@ -3,6 +3,14 @@
     <!-- Embedded signed-index download + explicit Android OS install approval. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Scoped package visibility for explicit, on-device update discovery.
+         Keep the existing no-broad-inventory-permission security contract. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+    </queries>
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"

@@ -84,6 +84,28 @@ class RepoTests(unittest.TestCase):
         self.assertIn("android.permission.REQUEST_INSTALL_PACKAGES", policy["allowed_permissions"])
         self.assertIn("android:exported=\"true\"", manifest)
 
+    def test_installed_update_discovery_is_scoped_local_and_explicit(self):
+        import xml.etree.ElementTree as ET
+        ns = "{http://schemas.android.com/apk/res/android}"
+        manifest = ET.parse(ROOT / "android/app/src/main/AndroidManifest.xml").getroot()
+        permissions = {x.get(ns + "name") for x in manifest.findall("uses-permission")}
+        self.assertNotIn("android.permission.QUERY_ALL_PACKAGES", permissions)
+        queries = manifest.findall("queries")
+        self.assertEqual(len(queries), 1)
+        self.assertEqual(len(list(queries[0])), 1)
+        intent = queries[0].find("intent")
+        self.assertEqual(intent.find("action").get(ns + "name"), "android.intent.action.MAIN")
+        self.assertEqual(intent.find("category").get(ns + "name"), "android.intent.category.LAUNCHER")
+        java = ROOT / "android/app/src/main/java/ir/hamapp/store"
+        inventory = (java / "InstalledPackageState.java").read_text("utf-8")
+        engine = (java / "InternalFdroidStore.java").read_text("utf-8")
+        worker = (java / "SignedRepositoryRefresh.java").read_text("utf-8")
+        self.assertIn("getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES)", inventory)
+        self.assertNotIn("java.net", inventory)
+        self.assertNotIn("InstalledPackageState.read", worker)
+        self.assertIn("scanUpdates(activity, approved)", engine)
+        self.assertIn("requireCurrentCandidate", engine)
+
     def test_opt_in_background_reuses_crypto_and_never_installs(self):
         java = ROOT / "android/app/src/main/java/ir/hamapp/store"
         worker = (java / "SignedRepositoryRefresh.java").read_text("utf-8")

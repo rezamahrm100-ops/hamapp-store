@@ -12,6 +12,29 @@ security and installable delivery. Full engineering closure of that scope
 remains mandatory; owner signing keys, real publisher approval, public
 release and physical-device acceptance remain separate gates.
 
+## 2026-11-29 SOURCE CHECKPOINT — PR #103 and #104
+
+- PR #103 reviewed head `fc8b5615fc05eccee8aaf2c357e4633b220fd4fd` all 10
+  PR workflows succeeded; merged main `32aaa988b13474729eef2211279c0c93aa177b8a`.
+  Main integrated owner bundle run 46260157976, artifact 15309721437.
+  Postmerge signed-index drill 46260157992 and real two-version upgrade
+  46260157966 both succeeded on attempt 2. First attempts failed on Maven
+  429 and emulator UI evidence respectively; not suppressed.
+- PR #104 reviewed head `268b311091a9a34cfd95e4ee77c2ca100b9393de` all 5
+  PR workflows succeeded, separate CodeQL changed-code gate passed (zero
+  new alerts after hardening). Merged `488b5dda069304962d8faeec63189c5213c4ace4`.
+  Added authenticated account probe and own-submission status using pinned TLS,
+  real token rotation/revocation, bounded metadata and constant artifact names.
+  Main rebuild/acceptance is distinct from PR results.
+- Proposed next batch: local installed-package version/signer discovery across
+  pinned signed sources, explicit update UI, revalidation before installation.
+  Uses native Android package manager with scoped launcher visibility and
+  existing upstream F-Droid signature verifier. Initial broad inventory permission
+  failed the existing privacy guards and was removed; non-visible apps may be
+  omitted. No background inventory collection, inventory upload, automatic
+  installation or public approval. Pending tests.
+  This does NOT replace the outstanding upstream Room/delta/downloader migration.
+
 ## 2026-11-29 PROPOSED engineering batch (NOT yet accepted)
 Base main: `437188cefd5add933832b2389b086bb24f135105`. The existing Android installer now proposes bounded in-action HTTPS range retry, exact range/length and complete signed SHA verification, cancellation and trust rechecks, with a native range-policy test. It does not provide persisted cross-session downloads, trusted mirrors, SQL/delta or full client parity. Existing previews were not retained (no release assets); rebuild from accepted main. Proposed owner delivery assembler checks Android, Windows and service artifacts against the same source commit, exact file checksums and service-kit source bytes, then packages a single test-only ZIP. Unit packaging fixtures are not real build or install evidence. No production publication, installation or new test success is claimed. Verify PR checks and immutable main before accepting.
 
