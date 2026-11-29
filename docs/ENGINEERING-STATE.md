@@ -13,7 +13,7 @@ remains mandatory; owner signing keys, real publisher approval, public
 release and physical-device acceptance remain separate gates.
 
 ## 2026-11-29 PROPOSED engineering batch (NOT yet accepted)
-Base main: `437188cefd5add933832b2389b086bb24f135105`. The existing Android installer now proposes bounded in-action HTTPS range retry, exact range/length and complete signed SHA verification, cancellation and trust rechecks, with a native range-policy test. It does not provide persisted cross-session downloads, trusted mirrors, SQL/delta or full client parity. Existing previews were not retained (no release assets); rebuild from accepted main. No production publication, installation or new test success is claimed. Verify PR checks and immutable main before accepting.
+Base main: `437188cefd5add933832b2389b086bb24f135105`. The existing Android installer now proposes bounded in-action HTTPS range retry, exact range/length and complete signed SHA verification, cancellation and trust rechecks, with a native range-policy test. It does not provide persisted cross-session downloads, trusted mirrors, SQL/delta or full client parity. Existing previews were not retained (no release assets); rebuild from accepted main. Proposed owner delivery assembler checks Android, Windows and service artifacts against the same source commit, exact file checksums and service-kit source bytes, then packages a single test-only ZIP. Unit packaging fixtures are not real build or install evidence. No production publication, installation or new test success is claimed. Verify PR checks and immutable main before accepting.
 
 
 ## 2026-11-08 SOURCE ACCEPTANCE — PR #98 + PR #99: UNIFIED PRIVATE PUBLISHER RESEARCH / SIGNING LAYER
