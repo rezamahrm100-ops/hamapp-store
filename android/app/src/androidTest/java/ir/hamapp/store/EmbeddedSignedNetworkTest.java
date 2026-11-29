@@ -3,6 +3,7 @@ package ir.hamapp.store;
 import android.content.Context;
 import android.content.SharedPreferences;
 import androidx.test.core.app.ApplicationProvider;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.lang.reflect.Method;
@@ -23,8 +24,9 @@ public final class EmbeddedSignedNetworkTest {
         Context context = ApplicationProvider.getApplicationContext();
         String url = "https://127.0.0.1/fdroid/repo/";
         InternalFdroidStore.Source source = InternalFdroidStore.Source.personal(url, pin);
-        UserRepoSettings.addForUser(context, url, pin);
-        try {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> UserRepoSettings.addForUser(activity, url, pin));
+            try {
             Method browse = InternalFdroidStore.class.getDeclaredMethod("browseVerified",
                     Context.class, InternalFdroidStore.Source.class, String.class, boolean.class);
             browse.setAccessible(true);
@@ -46,9 +48,12 @@ public final class EmbeddedSignedNetworkTest {
             assertEquals("Room fell back instead of committing actual signed index",
                     digest, room.getString(key + "-digest", ""));
             assertTrue(room.getLong(key + "-id", -1) >= 0);
-        } finally {
-            for (UserRepoSettings.Repository repo : UserRepoSettings.saved(context))
-                if (url.equals(repo.url)) UserRepoSettings.removeForUser(context, repo);
+            } finally {
+                scenario.onActivity(activity -> {
+                    for (UserRepoSettings.Repository repo : UserRepoSettings.saved(activity))
+                        if (url.equals(repo.url)) UserRepoSettings.removeForUser(activity, repo);
+                });
+            }
         }
     }
 }
