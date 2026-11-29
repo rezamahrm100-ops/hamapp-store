@@ -7,6 +7,7 @@ scan can reach 'fdroid update'. This DOES NOT sign a production public
 repository, approve a release or deploy any website. No key creation/upload.
 """
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -28,7 +29,7 @@ class FdroidStageError(publisher_gate.PublisherError):
     pass
 
 
-def _private_workspace(workspace, apk):
+def _workspace_root(workspace):
     root = Path(__file__).resolve().parents[1]
     workspace = Path(workspace)
     if workspace.is_symlink() or not workspace.is_dir():
@@ -41,24 +42,64 @@ def _private_workspace(workspace, apk):
     mode = resolved.stat()
     if not stat.S_ISDIR(mode.st_mode) or mode.st_uid != os.geteuid() or (mode.st_mode & 0o077):
         raise FdroidStageError("private F-Droid workspace must be owner-owned and mode 0700")
-    if (resolved / "PUBLISHING_LOCKED_UNTIL_OWNER_REVIEW").exists():
+    marker = resolved / "PUBLISHING_LOCKED_UNTIL_OWNER_REVIEW"
+    if marker.exists() or marker.is_symlink():
         raise FdroidStageError("previous index validation failed: private workspace locked")
     config = resolved / "config.yml"
-    if config.is_symlink() or not config.is_file() or config.stat().st_mode & 0o077:
+    if (config.is_symlink() or not config.is_file() or config.stat().st_mode & 0o077
+            or config.stat().st_uid != os.geteuid() or config.stat().st_nlink != 1):
         raise FdroidStageError("existing private config.yml (0600) required")
+    return resolved
+
+
+@contextmanager
+def workspace_lock(workspace):
+    """Serialize all local signing and audit transactions for this repository."""
+    resolved = _workspace_root(workspace)
+    import fcntl
+    lock = resolved / ".hamapp-stage.lock"
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
+            raise FdroidStageError("unsafe signing workspace lock")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise FdroidStageError("signing workspace already in use; no changes made") from exc
+        yield _workspace_root(resolved)
+    finally:
+        os.close(fd)
+
+
+def _private_workspace(workspace, apk, candidate):
+    resolved = _workspace_root(workspace)
     repo = resolved / "repo"
     if repo.is_symlink() or (repo.exists() and not repo.is_dir()):
         raise FdroidStageError("F-Droid repo directory cannot be symlink or file")
-    if repo.exists() and repo.stat().st_mode & 0o077:
+    if repo.exists() and (repo.stat().st_mode & 0o077 or repo.stat().st_uid != os.geteuid()):
         raise FdroidStageError("F-Droid repository directory must be private")
-    dest = repo / Path(apk).name
+    package, code = candidate.get("package_id"), candidate.get("version_code")
+    if (not isinstance(package, str) or not 1 <= len(package) <= 200
+            or not publisher_gate.PACKAGE.fullmatch(package)
+            or type(code) is not int or not 1 <= code <= 2**31 - 1):
+        raise FdroidStageError("invalid versioned Android package identity")
+    # Independent of the quarantine's fixed candidate.apk basename.
+    dest = repo / (package + "_" + str(code) + ".apk")
     if (Path(apk).is_symlink() or Path(apk).suffix.lower() != ".apk"
             or dest.exists() or dest.is_symlink()):
         raise FdroidStageError("expected a unique non-symlink APK filename")
     return resolved, repo, dest
 
 
-def stage(candidate, registry, apk, workspace, *,
+def stage(candidate, registry, apk, workspace, **options):
+    """Public staging entrypoint; always serialize repository mutations."""
+    with workspace_lock(workspace) as locked:
+        return _stage_locked(candidate, registry, apk, locked, **options)
+
+
+def _stage_locked(candidate, registry, apk, workspace, *,
           trusted_workflow=None, trusted_source_ref=None, permission_policy=None,
           runner=None, gh_runner=None, aapt_runner=None, antivirus_runner=None,
           antivirus_scanner="clamscan", update_runner=subprocess.run, history=None,
@@ -74,7 +115,7 @@ def stage(candidate, registry, apk, workspace, *,
     release_history.check_continuity(candidate, registry, history)
     if candidate["release"]["platform"] != "android":
         raise FdroidStageError("only real Android APK candidates may enter F-Droid")
-    resolved, repo, dest = _private_workspace(workspace, apk)
+    resolved, repo, dest = _private_workspace(workspace, apk, candidate)
     if (not isinstance(trusted_workflow, str)
             or not review_provenance.WORKFLOW.fullmatch(trusted_workflow)
             or not isinstance(trusted_source_ref, str)
@@ -119,11 +160,14 @@ def stage(candidate, registry, apk, workspace, *,
 
     repo.mkdir(mode=0o700, exist_ok=True)
     update_attempted = False
+    created = False
     try:
-        with dest.open("xb") as output, Path(apk).open("rb") as source:
-            shutil.copyfileobj(source, output, length=1024 * 1024)
-            output.flush()
-            os.fsync(output.fileno())
+        with dest.open("xb") as output:
+            created = True
+            with Path(apk).open("rb") as source:
+                shutil.copyfileobj(source, output, length=1024 * 1024)
+                output.flush()
+                os.fsync(output.fileno())
         os.chmod(dest, 0o600)
         # Recheck BOTH source and copied bytes immediately before invoking
         # official fdroid tooling. No user-provided success receipt is trusted.
@@ -146,7 +190,8 @@ def stage(candidate, registry, apk, workspace, *,
                 or verified_index.get("indexed_version_code") != candidate["version_code"]):
             raise FdroidStageError("signed F-Droid index failed owner-pinned exact APK verification")
     except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
-        dest.unlink(missing_ok=True)
+        if created:
+            dest.unlink(missing_ok=True)
         if update_attempted:
             # The signer/index may already have changed before verification
             # failed. Quarantine the private workspace until an owner repairs

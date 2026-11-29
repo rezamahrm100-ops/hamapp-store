@@ -113,6 +113,17 @@ class PrivateEndToEndReview(unittest.TestCase):
         inbox.transition(self.quarantine, ID, "hold")
         self.assertEqual(inbox.verify_events(self.quarantine / ID)[0], "held")
 
+    def test_workspace_lock_covers_audit_and_rejects_concurrent_stage(self):
+        inbox.transition(self.quarantine, ID, "request_review")
+        def verify_locked(*args, **kwargs):
+            with self.assertRaisesRegex(ValueError, "already in use"):
+                with pipe.fdroid_bridge.workspace_lock(self.workspace):
+                    self.fail("concurrent workspace stage accepted")
+            return self.stub(*args, **kwargs)
+        self.run_pipeline(verify_locked)
+        with pipe.fdroid_bridge.workspace_lock(self.workspace):
+            pass
+
     def test_rejected_or_tampered_quarantine_never_stages(self):
         inbox.transition(self.quarantine, ID, "reject")
         with self.assertRaises(inbox.QuarantineError):

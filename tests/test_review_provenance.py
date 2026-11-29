@@ -57,6 +57,16 @@ class ProvenanceTests(unittest.TestCase):
                      "--signer-workflow", self.workflow, "--source-ref", "refs/tags/v1.2.3"):
             self.assertIn(item, command)
 
+    def test_quarantine_rename_preserves_declared_asset_identity(self):
+        target = self.artifact.with_name("candidate.apk")
+        self.artifact.rename(target)
+        self.artifact = target
+        self.assertTrue(self.call()["gh_attestation_cryptographically_verified"])
+        self.verified[0]["verificationResult"]["statement"]["subject"][0]["name"] = "candidate.apk"
+        self.runner.return_value.stdout = json.dumps(self.verified)
+        with self.assertRaises(ValueError):
+            self.call()
+
     def test_changed_bytes_rejected_before_running_gh(self):
         self.artifact.write_bytes(b"tampered")
         with self.assertRaises(ValueError):

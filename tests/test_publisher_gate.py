@@ -240,7 +240,7 @@ class GateTests(unittest.TestCase):
                 fdroid_bridge.stage(self.candidate, self.registry, self.path, workspace,
                                     update_runner=update, **kwargs)
         self.assertEqual(called, [])
-        self.assertFalse((workspace / "repo" / self.path.name).exists())
+        self.assertFalse((workspace / "repo" / (self.candidate["package_id"] + "_" + str(self.candidate["version_code"]) + ".apk")).exists())
 
     def test_fdroid_real_preflight_failure_does_not_stage(self):
         workspace = self._private_workspace("failed-preflight")
@@ -253,7 +253,7 @@ class GateTests(unittest.TestCase):
                     trusted_source_ref="refs/tags/v1.2.3",
                     permission_policy=self._fdroid_policy(),
                     expected_repo_fingerprint="b"*64)
-        self.assertFalse((workspace / "repo" / self.path.name).exists())
+        self.assertFalse((workspace / "repo" / (self.candidate["package_id"] + "_" + str(self.candidate["version_code"]) + ".apk")).exists())
 
     def test_fdroid_rejects_fake_antivirus_attestation_flags(self):
         workspace = self._private_workspace("fake-av")
@@ -261,7 +261,7 @@ class GateTests(unittest.TestCase):
         forged["actual_antivirus_signature_scan"]["artifact_sha256"] = "d"*64
         with self.assertRaisesRegex(gate.PublisherError, "incomplete"):
             self._reviewed_stage(workspace, preflight=forged)
-        self.assertFalse((workspace / "repo" / self.path.name).exists())
+        self.assertFalse((workspace / "repo" / (self.candidate["package_id"] + "_" + str(self.candidate["version_code"]) + ".apk")).exists())
 
     def test_fdroid_staging_only_after_integrated_checks(self):
         workspace = self._private_workspace("success")
@@ -277,7 +277,34 @@ class GateTests(unittest.TestCase):
         self.assertFalse(result["public_https_repository_verified"])
         self.assertFalse(result["f_droid_signed_repository_independently_verified"])
         self.assertFalse(result["owner_approved_for_public_distribution"])
-        self.assertTrue((workspace / "repo" / self.path.name).exists())
+        self.assertTrue((workspace / "repo" / (self.candidate["package_id"] + "_" + str(self.candidate["version_code"]) + ".apk")).exists())
+
+    def test_fdroid_private_workspace_serializes_and_keeps_distinct_versions(self):
+        workspace = self._private_workspace("multiple")
+        with fdroid_bridge.workspace_lock(workspace):
+            with self.assertRaisesRegex(gate.PublisherError, "already in use"):
+                self._reviewed_stage(workspace)
+        first = self._reviewed_stage(workspace)
+        self.assertEqual(first["staged_filename"], "ir.hamapp.example_7.apk")
+        self.candidate["version_code"] = 8
+        self.candidate["release"]["version"] = "1.2.4"
+        self.candidate["release"]["asset_url"] = self.release["asset_url"].replace("v1.2.3", "v1.2.4")
+        self.path.write_bytes(b"second synthetic fixture")
+        self.release["sha256"] = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        self.release["size_bytes"] = self.path.stat().st_size
+        with patch.object(fdroid_bridge.owner_candidate_intake, "assess",
+                          return_value=self._mock_verified_preflight()):
+            second = fdroid_bridge.stage(
+                self.candidate, self.registry, self.path, workspace,
+                trusted_workflow="rezamahrm100-ops/example-project/.github/workflows/release.yml",
+                trusted_source_ref="refs/tags/v1.2.4",
+                permission_policy=self._fdroid_policy(),
+                expected_repo_fingerprint="b"*64,
+                index_verifier=self._fake_verified_local_index,
+                update_runner=lambda cmd, **opts: subprocess.CompletedProcess(cmd, 0, "", ""))
+        self.assertEqual(second["staged_filename"], "ir.hamapp.example_8.apk")
+        self.assertTrue((workspace / "repo" / first["staged_filename"]).is_file())
+        self.assertTrue((workspace / "repo" / second["staged_filename"]).is_file())
 
     def test_fdroid_rechecks_copied_file_after_preflight(self):
         workspace = self._private_workspace("tampered")
@@ -293,7 +320,7 @@ class GateTests(unittest.TestCase):
                     trusted_source_ref="refs/tags/v1.2.3",
                     permission_policy=self._fdroid_policy(),
                     expected_repo_fingerprint="b"*64)
-        self.assertFalse((workspace / "repo" / self.path.name).exists())
+        self.assertFalse((workspace / "repo" / (self.candidate["package_id"] + "_" + str(self.candidate["version_code"]) + ".apk")).exists())
 
     def test_fdroid_upstream_update_failure_removes_new_file(self):
         workspace = self._private_workspace("update-failure")
@@ -301,7 +328,7 @@ class GateTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, "", "")
         with self.assertRaises(gate.PublisherError):
             self._reviewed_stage(workspace, update_runner=failed)
-        self.assertFalse((workspace / "repo" / self.path.name).exists())
+        self.assertFalse((workspace / "repo" / (self.candidate["package_id"] + "_" + str(self.candidate["version_code"]) + ".apk")).exists())
         self.assertTrue((workspace / "PUBLISHING_LOCKED_UNTIL_OWNER_REVIEW").exists())
 
     def test_fdroid_rejects_unverified_private_index_and_locks_workspace(self):
@@ -311,7 +338,7 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(gate.PublisherError, "owner review required"):
             self._reviewed_stage(workspace, index_verifier=false_index)
         self.assertTrue((workspace / "PUBLISHING_LOCKED_UNTIL_OWNER_REVIEW").exists())
-        self.assertFalse((workspace / "repo" / self.path.name).exists())
+        self.assertFalse((workspace / "repo" / (self.candidate["package_id"] + "_" + str(self.candidate["version_code"]) + ".apk")).exists())
         with self.assertRaisesRegex(gate.PublisherError, "locked"):
             self._reviewed_stage(workspace)
 
